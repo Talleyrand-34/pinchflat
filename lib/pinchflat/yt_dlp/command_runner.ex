@@ -46,13 +46,11 @@ defmodule Pinchflat.YtDlp.CommandRunner do
         print_to_file_opts ++ user_configured_opts ++ global_options()
 
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
-    {cmd_passthrough, wrap_opts} = progress_capture_opts(progress_media_item_id)
 
     case CliUtils.wrap_cmd(
            backend_executable(),
            formatted_command_opts,
-           [stderr_to_stdout: true] ++ cmd_passthrough,
-           wrap_opts
+           [stderr_to_stdout: true] ++ progress_capture_opts(progress_media_item_id)
          ) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
@@ -118,13 +116,12 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     [:newline, :progress, progress_template: DownloadProgress.progress_template()]
   end
 
-  # When streaming progress, capture stdout live into a ProgressCollector and use the forwarding
-  # wrapper (which doesn't silence the program). Returns {System.cmd passthrough, wrap_cmd opts}.
-  defp progress_capture_opts(nil), do: {[], []}
-
-  defp progress_capture_opts(media_item_id) do
-    {[into: ProgressCollector.new(media_item_id)], [wrapper_script: "cmd_wrapper_progress.sh"]}
-  end
+  # Capture yt-dlp's streamed progress live via System.cmd's `:into`. No special wrapper is needed:
+  # cmd_wrapper.sh forks the child before silencing its own stdout, so the child's `--progress`
+  # output already flows to us. (A wrapper that keeps its own stdout open would deadlock System.cmd
+  # waiting for EOF after the child exits.)
+  defp progress_capture_opts(nil), do: []
+  defp progress_capture_opts(media_item_id), do: [into: ProgressCollector.new(media_item_id)]
 
   defp generate_output_filepath(addl_opts) do
     case Keyword.get(addl_opts, :output_filepath) do

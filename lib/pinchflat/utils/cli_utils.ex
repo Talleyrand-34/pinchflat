@@ -18,15 +18,14 @@ defmodule Pinchflat.Utils.CliUtils do
   Custom options:
     - logging_arg_override: if set, the passed value will be logged in place of
       the actual arguments passed to the command
-    - wrapper_script: the filename of the wrapper script in `priv/` to use. Defaults to
-      "cmd_wrapper.sh" (which silences the wrapped program). Pass "cmd_wrapper_progress.sh"
-      to forward the program's stdout/stderr so it can be captured live (eg: download progress).
+
+  Note: `output` is usually a binary, but can be a Collectable when the caller passes `:into`
+  in `passthrough_opts` (eg: streaming yt-dlp download progress).
 
   Returns {collectable | binary(), integer()}
   """
   def wrap_cmd(command, args, passthrough_opts \\ [], opts \\ []) do
-    wrapper_script = Keyword.get(opts, :wrapper_script, "cmd_wrapper.sh")
-    wrapper_command = Path.join(:code.priv_dir(:pinchflat), wrapper_script)
+    wrapper_command = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
     actual_command = [command] ++ args
     command_opts = set_command_opts() ++ passthrough_opts
     logging_arg_override = Keyword.get(opts, :logging_arg_override, Enum.join(args, " "))
