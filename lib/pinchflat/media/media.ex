@@ -57,12 +57,19 @@ defmodule Pinchflat.Media do
   should really check out that function if you need to know more
   because it has a lot going on.
 
+  Accepts an optional `:limit` to cap the number of returned items (used by the downloads
+  dashboard's "request N more" action). Ordering is oldest-uploaded-first so "next N" is stable.
+
   Returns [%MediaItem{}, ...].
   """
-  def list_pending_media_items_for(%Source{} = source) do
+  def list_pending_media_items_for(%Source{} = source, opts \\ []) do
+    limit = Keyword.get(opts, :limit)
+
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
     |> where(^dynamic(^MediaQuery.for_source(source) and ^MediaQuery.pending()))
+    |> order_by([mi], asc: mi.uploaded_at, asc: mi.id)
+    |> Repo.maybe_limit(limit)
     |> Repo.all()
   end
 

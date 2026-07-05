@@ -65,6 +65,54 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
     end
   end
 
+  describe "executing_media_item_ids/0" do
+    test "returns ids of media items with an executing download job" do
+      source = source_fixture()
+      media_item = media_item_fixture(source_id: source.id, media_filepath: nil)
+      {:ok, task} = MediaDownloadWorker.kickoff_with_task(media_item)
+      set_job_state(task.job_id, "executing")
+
+      assert DownloadingHelpers.executing_media_item_ids() == [media_item.id]
+    end
+
+    test "ignores non-executing download jobs" do
+      source = source_fixture()
+      media_item = media_item_fixture(source_id: source.id, media_filepath: nil)
+      {:ok, task} = MediaDownloadWorker.kickoff_with_task(media_item)
+      set_job_state(task.job_id, "available")
+
+      assert DownloadingHelpers.executing_media_item_ids() == []
+    end
+  end
+
+  describe "enqueue_next_pending_download_tasks/3" do
+    test "enqueues at most `limit` pending items and reports the count" do
+      source = source_fixture()
+      for _ <- 1..3, do: media_item_fixture(source_id: source.id, media_filepath: nil)
+
+      assert {:ok, 2} = DownloadingHelpers.enqueue_next_pending_download_tasks(source, 2)
+
+      assert length(all_enqueued(worker: MediaDownloadWorker)) == 2
+    end
+
+    test "enqueues with force so it works even when the source is stopped" do
+      source = source_fixture(download_media: false)
+      media_item = media_item_fixture(source_id: source.id, media_filepath: nil)
+
+      assert {:ok, 1} = DownloadingHelpers.enqueue_next_pending_download_tasks(source, 5)
+
+      assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => media_item.id, "force" => true})
+    end
+
+    test "returns a zero count when there are no pending items" do
+      source = source_fixture()
+      _downloaded = media_item_fixture(source_id: source.id, media_filepath: "/video/a.mp4")
+
+      assert {:ok, 0} = DownloadingHelpers.enqueue_next_pending_download_tasks(source, 5)
+      refute_enqueued(worker: MediaDownloadWorker)
+    end
+  end
+
   describe "dequeue_pending_download_tasks/1" do
     test "deletes all pending tasks for a source's media items" do
       source = source_fixture()
@@ -151,5 +199,11 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
 
       refute_enqueued(worker: MediaDownloadWorker)
     end
+  end
+
+  defp set_job_state(job_id, state) do
+    Oban.Job
+    |> where([j], j.id == ^job_id)
+    |> Repo.update_all(set: [state: state])
   end
 end

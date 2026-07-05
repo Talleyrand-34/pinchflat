@@ -32,6 +32,14 @@ defmodule Pinchflat.Media.MediaQuery do
 
   def downloaded, do: dynamic([mi], not is_nil(mi.media_filepath))
   def download_prevented, do: dynamic([mi], mi.prevent_download == true)
+  def errored, do: dynamic([mi], not is_nil(mi.last_error))
+
+  # `ignored` is a friendlier alias for `download_prevented` used by the downloads dashboard.
+  def ignored, do: download_prevented()
+
+  # Matches media items whose ids are in the given list. Used by the downloads dashboard to
+  # select the media items currently being downloaded (ids sourced from executing Oban jobs).
+  def in_ids(ids) when is_list(ids), do: dynamic([mi], mi.id in ^ids)
   def culling_prevented, do: dynamic([mi], mi.prevent_culling == true)
   def redownloaded, do: dynamic([mi], not is_nil(mi.media_redownloaded_at))
   def upload_date_matches(other_date), do: dynamic([mi], fragment("date(?) = date(?)", mi.uploaded_at, ^other_date))

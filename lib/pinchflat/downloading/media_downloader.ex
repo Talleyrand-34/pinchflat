@@ -160,7 +160,12 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     source_uses_cookies = Sources.use_cookies?(item_with_preloads.source, :downloading)
     should_use_cookies = force_use_cookies || source_uses_cookies
 
-    runner_opts = [output_filepath: output_filepath, use_cookies: should_use_cookies]
+    # media_item_id lets the runner stream live download progress for this item (dashboard).
+    runner_opts = [
+      output_filepath: output_filepath,
+      use_cookies: should_use_cookies,
+      media_item_id: item_with_preloads.id
+    ]
 
     case {YtDlpMedia.get_downloadable_status(url, use_cookies: should_use_cookies), should_use_cookies} do
       {{:ok, :downloadable}, _} ->

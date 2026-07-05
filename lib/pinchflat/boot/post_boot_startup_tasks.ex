@@ -8,6 +8,7 @@ defmodule Pinchflat.Boot.PostBootStartupTasks do
   """
 
   alias Pinchflat.YtDlp.UpdateWorker, as: YtDlpUpdateWorker
+  alias Pinchflat.Downloading.QueueControls
 
   # restart: :temporary means that this process will never be restarted (ie: will run once and then die)
   use GenServer, restart: :temporary
@@ -36,8 +37,15 @@ defmodule Pinchflat.Boot.PostBootStartupTasks do
 
   def init(state) do
     update_yt_dlp()
+    apply_download_queue_state()
 
     {:ok, state}
+  end
+
+  # Re-apply the persisted downloads-dashboard queue state (concurrency + pause) so it survives
+  # restarts. Seeds concurrency from the env-configured limit on first boot.
+  defp apply_download_queue_state do
+    QueueControls.apply_persisted_state()
   end
 
   defp update_yt_dlp do

@@ -17,7 +17,9 @@ defmodule Pinchflat.Settings.Setting do
     :youtube_api_key,
     :extractor_sleep_interval_seconds,
     :download_throughput_limit,
-    :restrict_filenames
+    :restrict_filenames,
+    :download_concurrency,
+    :downloads_paused
   ]
 
   @required_fields [
@@ -40,6 +42,10 @@ defmodule Pinchflat.Settings.Setting do
     # This is a string because it accepts values like "100K" or "4.2M"
     field :download_throughput_limit, :string
     field :restrict_filenames, :boolean, default: false
+    # Downloads dashboard: parallel-download concurrency (nil ⇒ seed from env at boot) and a
+    # global pause flag for the media_fetching queue.
+    field :download_concurrency, :integer
+    field :downloads_paused, :boolean, default: false
 
     field :video_codec_preference, :string
     field :audio_codec_preference, :string
@@ -51,5 +57,6 @@ defmodule Pinchflat.Settings.Setting do
     |> cast(attrs, @allowed_fields)
     |> validate_required(@required_fields)
     |> validate_number(:extractor_sleep_interval_seconds, greater_than_or_equal_to: 0)
+    |> validate_number(:download_concurrency, greater_than_or_equal_to: 1)
   end
 end

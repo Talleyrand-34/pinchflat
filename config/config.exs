@@ -50,6 +50,10 @@ config :pinchflat, PinchflatWeb.Endpoint,
 
 config :pinchflat, Oban,
   engine: Oban.Engines.Lite,
+  # The PG notifier is process-group based (no external infra) and works with the SQLite/Lite
+  # engine on a single node. It's required for runtime queue control (pause/resume/scale) used
+  # by the downloads dashboard.
+  notifier: Oban.Notifiers.PG,
   repo: Pinchflat.Repo
 
 # Configures the mailer

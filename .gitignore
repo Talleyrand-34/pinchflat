@@ -50,3 +50,6 @@ scratchpad.md
 CLAUDE.local.md
 .claude/skills/deploy/
 .claude/settings.local.json
+
+# Playwright e2e screenshot artifacts
+e2e/screenshots/

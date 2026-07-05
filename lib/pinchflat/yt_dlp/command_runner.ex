@@ -9,6 +9,8 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   alias Pinchflat.Utils.CliUtils
   alias Pinchflat.Utils.NumberUtils
   alias Pinchflat.YtDlp.YtDlpCommandRunner
+  alias Pinchflat.Downloading.DownloadProgress
+  alias Pinchflat.Downloading.ProgressCollector
   alias Pinchflat.Utils.FilesystemUtils, as: FSUtils
 
   @behaviour YtDlpCommandRunner
@@ -36,11 +38,22 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     output_filepath = generate_output_filepath(addl_opts)
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
     user_configured_opts = cookie_file_options(addl_opts) ++ rate_limit_options(addl_opts) ++ misc_options()
+    progress_media_item_id = progress_media_item_id(action_name, addl_opts)
     # These must stay in exactly this order, hence why I'm giving it its own variable.
-    all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
-    formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
+    all_opts =
+      command_opts ++
+        progress_command_opts(progress_media_item_id) ++
+        print_to_file_opts ++ user_configured_opts ++ global_options()
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true) do
+    formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
+    {cmd_passthrough, wrap_opts} = progress_capture_opts(progress_media_item_id)
+
+    case CliUtils.wrap_cmd(
+           backend_executable(),
+           formatted_command_opts,
+           [stderr_to_stdout: true] ++ cmd_passthrough,
+           wrap_opts
+         ) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete
@@ -92,6 +105,25 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       {output, _} ->
         {:error, output}
     end
+  end
+
+  # Only the download action streams progress, and only when a media_item_id was threaded through.
+  defp progress_media_item_id(:download, addl_opts), do: Keyword.get(addl_opts, :media_item_id)
+  defp progress_media_item_id(_action_name, _addl_opts), do: nil
+
+  # yt-dlp flags that make it emit machine-readable, line-based progress even while `:quiet`.
+  defp progress_command_opts(nil), do: []
+
+  defp progress_command_opts(_media_item_id) do
+    [:newline, :progress, progress_template: DownloadProgress.progress_template()]
+  end
+
+  # When streaming progress, capture stdout live into a ProgressCollector and use the forwarding
+  # wrapper (which doesn't silence the program). Returns {System.cmd passthrough, wrap_cmd opts}.
+  defp progress_capture_opts(nil), do: {[], []}
+
+  defp progress_capture_opts(media_item_id) do
+    {[into: ProgressCollector.new(media_item_id)], [wrapper_script: "cmd_wrapper_progress.sh"]}
   end
 
   defp generate_output_filepath(addl_opts) do

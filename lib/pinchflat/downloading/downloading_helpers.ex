@@ -12,6 +12,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Tasks
+  alias Pinchflat.Tasks.TasksQuery
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Downloading.MediaDownloadWorker
@@ -37,6 +38,40 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
 
   def enqueue_pending_download_tasks(%Source{download_media: false}, _job_opts) do
     :ok
+  end
+
+  @doc """
+  Returns the ids of media items whose download job is currently executing. Powers the downloads
+  dashboard's "downloading now" banner and the per-item "Downloading" status. Sourced from Oban
+  job state (there is no downloading flag on the media item itself).
+
+  Returns [integer()]
+  """
+  def executing_media_item_ids do
+    worker = Oban.Worker.to_string(MediaDownloadWorker)
+
+    TasksQuery.new()
+    |> join(:inner, [t], j in assoc(t, :job))
+    |> where([t, j], j.state == "executing" and j.worker == ^worker and not is_nil(t.media_item_id))
+    |> select([t], t.media_item_id)
+    |> Repo.all()
+  end
+
+  @doc """
+  Enqueues download jobs for up to `limit` of a source's pending media items, oldest upload
+  first. Powers the downloads dashboard's "request N more" action: it downloads exactly the
+  next N un-downloaded uploads on demand, using `force: true` so it works even when the source
+  is otherwise stopped (`download_media: false`). Oban uniqueness makes re-requesting items that
+  are already queued a safe no-op.
+
+  Returns {:ok, count} where count is the number of jobs actually enqueued.
+  """
+  def enqueue_next_pending_download_tasks(%Source{} = source, limit, job_opts \\ [])
+      when is_integer(limit) and limit > 0 do
+    items = Media.list_pending_media_items_for(source, limit: limit)
+    Enum.each(items, &MediaDownloadWorker.kickoff_with_task(&1, %{"force" => true}, job_opts))
+
+    {:ok, length(items)}
   end
 
   @doc """
