@@ -45,3 +45,8 @@ scratchpad.md
 # Database files
 *.db
 *.db-*
+
+# Personal Claude Code instructions (not shared)
+CLAUDE.local.md
+.claude/skills/deploy/
+.claude/settings.local.json
