@@ -339,15 +339,25 @@ defmodule PinchflatWeb.CoreComponents do
       end)
 
     ~H"""
-    <div x-data={"{ enabled: #{@checked} }"} class="" phx-update="ignore" id={"#{@id}-wrapper"}>
-      <.label :if={@label} for={@id}>
-        {@label}
-        <span :if={@label_suffix} class="text-xs text-bodydark">{@label_suffix}</span>
-      </.label>
-      <div class="relative flex flex-col">
+    <div
+      x-data={"{ enabled: #{@checked} }"}
+      phx-update="ignore"
+      id={"#{@id}-wrapper"}
+      class={[@label && "flex items-start justify-between gap-4"]}
+    >
+      <div :if={@label} class="min-w-0 pr-2">
+        <p class="font-medium text-white">
+          {@label}<span :if={@label_suffix} class="ml-1 text-xs text-bodydark2">{@label_suffix}</span>
+        </p>
+        <p :if={@help} class="mt-1 text-sm text-bodydark2">
+          {if @html_help, do: Phoenix.HTML.raw(@help), else: @help}
+        </p>
+        <.error :for={msg <- @errors}>{msg}</.error>
+      </div>
+      <div class="relative inline-block flex-none">
         <input type="hidden" id={@id} name={@name} x-bind:value="enabled" {@rest} />
         <%!-- This triggers a `change` event on the hidden input when the toggle is clicked --%>
-        <div class="inline-block cursor-pointer" @click={"enabled = !enabled; dispatchFor('#{@id}', 'change')"}>
+        <div class="cursor-pointer" @click={"enabled = !enabled; dispatchFor('#{@id}', 'change')"}>
           <div x-bind:class="enabled && '!bg-primary'" class="block h-8 w-14 rounded-full bg-black"></div>
           <div
             x-bind:class="enabled && '!right-1 !translate-x-full'"
@@ -358,8 +368,6 @@ defmodule PinchflatWeb.CoreComponents do
           >
           </div>
         </div>
-        <.help :if={@help}>{if @html_help, do: Phoenix.HTML.raw(@help), else: @help}</.help>
-        <.error :for={msg <- @errors}>{msg}</.error>
       </div>
     </div>
     """
@@ -376,7 +384,7 @@ defmodule PinchflatWeb.CoreComponents do
           id={@id}
           name={@name}
           class={[
-            "relative z-20 w-full appearance-none rounded border border-form-strokedark py-3 pl-5 pr-12 outline-none transition",
+            "relative z-20 w-full appearance-none rounded-lg border border-form-strokedark py-3 pl-5 pr-12 outline-none transition",
             "focus:border-primary active:border-primary bg-form-input text-black text-white",
             "disabled:text-opacity-50 disabled:cursor-not-allowed disabled:border-black",
             @inputclass
@@ -405,10 +413,9 @@ defmodule PinchflatWeb.CoreComponents do
         id={@id}
         name={@name}
         class={[
-          "mt-2 block w-full rounded-lg text-zinc-900 focus:ring-0 sm:text-sm sm:leading-6",
-          "min-h-[6rem] phx-no-feedback:border-zinc-300 phx-no-feedback:focus:border-zinc-400",
+          "mt-2 block min-h-[6rem] w-full rounded-lg border-[1.5px] border-form-strokedark bg-form-input px-5 py-3",
+          "font-normal text-white outline-none transition focus:border-primary active:border-primary",
           @inputclass,
-          @errors == [] && "border-zinc-300 focus:border-zinc-400",
           @errors != [] && "border-rose-400 focus:border-rose-400"
         ]}
         {@rest}

@@ -10,45 +10,37 @@
     Oops, something went wrong! Please check the errors below.
   </.error>
 
-  <section x-data="{ mediaProfileId: null }">
-    <section class="flex justify-between items-center mt-4">
-      <h3 class="text-2xl text-white">
-        General Options
-      </h3>
-      <span class="cursor-pointer hover:underline" x-on:click="advancedMode = !advancedMode">
-        Editing Mode: <span x-text="advancedMode ? 'Advanced' : 'Standard'"></span>
-      </span>
-    </section>
+  <section x-data="{ mediaProfileId: null }" class="flex flex-col gap-6">
+    <.field_section title="General Options">
+      <:aside>
+        <span class="cursor-pointer hover:underline" x-on:click="advancedMode = !advancedMode">
+          Editing Mode: <span x-text="advancedMode ? 'Advanced' : 'Standard'"></span>
+        </span>
+      </:aside>
+      <.input
+        field={f[:original_url]}
+        type="text"
+        label="Source URL"
+        help="URL of a channel or playlist (required)"
+        x-init="$el.focus()"
+      />
+      <.input
+        field={f[:custom_name]}
+        type="text"
+        label="Custom Name"
+        help="Does not impact indexing or downloading. Will be inferred from the source if left blank"
+      />
+      <.input
+        field={f[:media_profile_id]}
+        options={Enum.map(@media_profiles, &{&1.name, &1.id})}
+        type="select"
+        label="Media Profile"
+        help="Sets your preferences for what media to look for and how to store it"
+        x-model.fill="mediaProfileId"
+      />
+    </.field_section>
 
-    <.input
-      field={f[:original_url]}
-      type="text"
-      label="Source URL"
-      help="URL of a channel or playlist (required)"
-      x-init="$el.focus()"
-    />
-
-    <.input
-      field={f[:custom_name]}
-      type="text"
-      label="Custom Name"
-      help="Does not impact indexing or downloading. Will be inferred from the source if left blank"
-    />
-
-    <.input
-      field={f[:media_profile_id]}
-      options={Enum.map(@media_profiles, &{&1.name, &1.id})}
-      type="select"
-      label="Media Profile"
-      help="Sets your preferences for what media to look for and how to store it"
-      x-model.fill="mediaProfileId"
-    />
-
-    <h3 class="mt-8 text-2xl text-black dark:text-white">
-      Indexing Options
-    </h3>
-
-    <section x-data="{ fastIndexingEnabled: null }">
+    <.field_section title="Indexing Options" x-data="{ fastIndexingEnabled: null }">
       <.input
         field={f[:index_frequency_minutes]}
         options={friendly_index_frequencies()}
@@ -58,7 +50,6 @@
         x-init="$watch('fastIndexingEnabled', v => v && ($el.value = 30 * 24 * 60))"
         help="Indexing is the process of checking for media to download. For best results, set this to the longest delay you can tolerate for this source"
       />
-
       <div phx-click={show_modal("upgrade-modal")}>
         <.input
           field={f[:fast_index]}
@@ -73,88 +64,74 @@
         "
         />
       </div>
-    </section>
+    </.field_section>
 
-    <h3 class="mt-8 text-2xl text-black dark:text-white">
-      Downloading Options
-    </h3>
-
-    <.input
-      field={f[:download_media]}
-      type="toggle"
-      label="Download Media"
-      help="Unchecking still indexes media but it won't be downloaded until you enable this option"
-    />
-
-    <.input
-      field={f[:cookie_behaviour]}
-      options={friendly_cookie_behaviours()}
-      type="select"
-      label="Cookie Behaviour"
-      help="Uses your YouTube cookies for this source (if configured). 'When Needed' tries to minimize cookie usage except for certain indexing and downloading tasks. See docs"
-    />
-
-    <section x-show="advancedMode">
+    <.field_section title="Downloading Options">
       <.input
-        field={f[:min_duration_seconds]}
-        type="number"
-        label="Minimum Duration (seconds)"
-        min="0"
-        help="Minimum duration of the media to be downloaded. Can be blank"
+        field={f[:download_media]}
+        type="toggle"
+        label="Download Media"
+        help="Unchecking still indexes media but it won't be downloaded until you enable this option"
       />
-
       <.input
-        field={f[:max_duration_seconds]}
-        type="number"
-        label="Maximum Duration (seconds)"
-        min="0"
-        help="Maximum duration of the media to be downloaded. Can be blank"
+        field={f[:cookie_behaviour]}
+        options={friendly_cookie_behaviours()}
+        type="select"
+        label="Cookie Behaviour"
+        help="Uses your YouTube cookies for this source (if configured). 'When Needed' tries to minimize cookie usage except for certain indexing and downloading tasks. See docs"
       />
-    </section>
-
-    <section x-data={"{ cutoffDate: '#{f[:download_cutoff_date].value}' }"}>
+      <section x-show="advancedMode" class="space-y-4">
+        <.input
+          field={f[:min_duration_seconds]}
+          type="number"
+          label="Minimum Duration (seconds)"
+          min="0"
+          help="Minimum duration of the media to be downloaded. Can be blank"
+        />
+        <.input
+          field={f[:max_duration_seconds]}
+          type="number"
+          label="Maximum Duration (seconds)"
+          min="0"
+          help="Maximum duration of the media to be downloaded. Can be blank"
+        />
+      </section>
+      <section x-data={"{ cutoffDate: '#{f[:download_cutoff_date].value}' }"}>
+        <.input
+          field={f[:download_cutoff_date]}
+          type="text"
+          label="Download Cutoff Date"
+          placeholder="YYYY-MM-DD"
+          maxlength="10"
+          pattern="((?:19|20)[0-9][0-9])-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01])"
+          title="YYYY-MM-DD"
+          help="Only download media uploaded after this date. Leave blank to download all media. Must be in YYYY-MM-DD format. Old media may be deleted or downloaded if you change this date"
+          x-model="cutoffDate"
+        >
+          <:input_append>
+            <.input
+              prompt="Select preset"
+              name="download_cutoff_date_preset"
+              value=""
+              options={cutoff_date_presets()}
+              type="select"
+              inputclass="w-30 lg:w-60 ml-2 md:ml-4"
+              x-on:change={"cutoffDate = $event.target.value || '#{f[:download_cutoff_date].value}'"}
+            />
+          </:input_append>
+        </.input>
+      </section>
       <.input
-        field={f[:download_cutoff_date]}
-        type="text"
-        label="Download Cutoff Date"
-        placeholder="YYYY-MM-DD"
-        maxlength="10"
-        pattern="((?:19|20)[0-9][0-9])-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01])"
-        title="YYYY-MM-DD"
-        help="Only download media uploaded after this date. Leave blank to download all media. Must be in YYYY-MM-DD format. Old media may be deleted or downloaded if you change this date"
-        x-model="cutoffDate"
-      >
-        <:input_append>
-          <.input
-            prompt="Select preset"
-            name="download_cutoff_date_preset"
-            value=""
-            options={cutoff_date_presets()}
-            type="select"
-            inputclass="w-30 lg:w-60 ml-2 md:ml-4"
-            x-on:change={"cutoffDate = $event.target.value || '#{f[:download_cutoff_date].value}'"}
-          />
-        </:input_append>
-      </.input>
-    </section>
+        field={f[:retention_period_days]}
+        type="number"
+        label="Retention Period (days)"
+        min="0"
+        help="Days between when media is <em>downloaded</em> and when it's deleted. Leave blank to keep media indefinitely"
+        html_help={true}
+      />
+    </.field_section>
 
-    <.input
-      field={f[:retention_period_days]}
-      type="number"
-      label="Retention Period (days)"
-      min="0"
-      help="Days between when media is <em>downloaded</em> and when it's deleted. Leave blank to keep media indefinitely"
-      html_help={true}
-    />
-
-    <section x-show="advancedMode">
-      <h3 class="mt-8 text-2xl text-black dark:text-white">
-        Advanced Options
-      </h3>
-      <p class="text-sm mt-2">
-        Tread carefully
-      </p>
-
+    <.field_section title="Advanced Options" subtitle="Tread carefully" x-show="advancedMode">
       <.input
         field={f[:title_filter_regex]}
         type="text"
@@ -163,11 +140,10 @@
         help={title_filter_regex_help()}
         html_help={true}
       />
-
       <section
         x-data={
           """
-          { 
+          {
             placeholders: JSON.parse('#{output_path_template_override_placeholders(@media_profiles)}'),
             inputValue: null
           }
@@ -186,12 +162,21 @@
           x-model.fill="inputValue"
         />
       </section>
-    </section>
-
-    <.button class="my-10 sm:mb-7.5 w-full sm:w-auto" rounding="rounded-lg">Save Source</.button>
-
-    <div class="rounded-sm dark:bg-meta-4 p-4 md:p-6 mb-5">
-      <.fast_indexing_help />
-    </div>
+    </.field_section>
   </section>
+
+  <div class="mt-6 flex flex-wrap items-center justify-end gap-3">
+    <.link
+      :if={!Settings.get!(:onboarding)}
+      href={~p"/sources"}
+      class="inline-flex items-center rounded-lg border border-strokedark px-4 py-2.5 text-sm font-medium text-bodydark1 hover:bg-meta-4"
+    >
+      Cancel
+    </.link>
+    <.button rounding="rounded-lg">Save Source</.button>
+  </div>
+
+  <div class="mt-6 rounded-lg bg-meta-4 p-4 md:p-6">
+    <.fast_indexing_help />
+  </div>
 </.simple_form>

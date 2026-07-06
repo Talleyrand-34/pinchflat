@@ -40,6 +40,43 @@ defmodule PinchflatWeb.CustomComponents.UIComponents do
   end
 
   @doc """
+  A titled form/detail section: a card with a title header and a body that divides its direct
+  children into evenly-padded rows (matching the prototype's grouped settings sections). Put
+  `.input` fields (or definition rows) directly inside.
+
+  ## Examples
+
+      <.field_section title="Downloading" subtitle="How media is fetched">
+        <.input field={f[:download_media]} type="toggle" label="Download media" help="…" />
+      </.field_section>
+  """
+  attr :title, :string, required: true
+  attr :subtitle, :string, default: nil
+  attr :class, :string, default: ""
+  attr :rest, :global
+  slot :aside
+  slot :inner_block, required: true
+
+  def field_section(assigns) do
+    ~H"""
+    <.card class={@class} body_class="p-0">
+      <:header>
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0">
+            <h3 class="font-bold text-white">{@title}</h3>
+            <p :if={@subtitle} class="mt-0.5 text-sm text-bodydark2">{@subtitle}</p>
+          </div>
+          <div :if={@aside != []} class="flex-none text-sm text-bodydark2">{render_slot(@aside)}</div>
+        </div>
+      </:header>
+      <div class="divide-y divide-strokedark px-5 sm:px-6 [&>*]:py-4" {@rest}>
+        {render_slot(@inner_block)}
+      </div>
+    </.card>
+    """
+  end
+
+  @doc """
   A status pill / badge.
 
   Variants: `success` (green), `info` (blue), `warning` (amber), `danger` (red), `neutral` (gray).
