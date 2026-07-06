@@ -14,6 +14,7 @@ defmodule PinchflatWeb.Pages.DownloadsLiveTest do
     def pause_queue(_opts), do: :ok
     def resume_queue(_opts), do: :ok
     def scale_queue(_opts), do: :ok
+    def cancel_all_jobs(_query), do: {:ok, 2}
   end
 
   setup do
@@ -133,6 +134,22 @@ defmodule PinchflatWeb.Pages.DownloadsLiveTest do
       view |> element("button[phx-click='toggle_pause']") |> render_click()
 
       assert Settings.get!(:downloads_paused) == true
+    end
+
+    test "stop all cancels download jobs and flashes", %{conn: conn} do
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      html = view |> element("button[phx-click='stop_all']") |> render_click()
+
+      assert html =~ "Stopped 2 download jobs"
+    end
+
+    test "hard reset clears jobs and flashes", %{conn: conn} do
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      html = view |> element("button[phx-click='hard_reset']") |> render_click()
+
+      assert html =~ "Hard reset"
     end
 
     test "increasing concurrency persists the new value", %{conn: conn} do

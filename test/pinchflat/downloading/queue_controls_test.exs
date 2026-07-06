@@ -11,6 +11,11 @@ defmodule Pinchflat.Downloading.QueueControlsTest do
     def resume_queue(opts), do: relay({:resume, opts})
     def scale_queue(opts), do: relay({:scale, opts})
 
+    def cancel_all_jobs(_query) do
+      relay(:cancel_all)
+      {:ok, 3}
+    end
+
     defp relay(msg) do
       case Application.get_env(:pinchflat, :oban_stub_pid) do
         pid when is_pid(pid) -> send(pid, msg)
@@ -31,6 +36,25 @@ defmodule Pinchflat.Downloading.QueueControlsTest do
     end)
 
     :ok
+  end
+
+  describe "stop_all/0" do
+    test "cancels active download jobs and reports the count" do
+      assert {:ok, 3} = QueueControls.stop_all()
+      assert_received :cancel_all
+    end
+  end
+
+  describe "hard_reset/0" do
+    test "cancels jobs, re-initializes the queue, and rescales" do
+      assert {:ok, 3} = QueueControls.hard_reset()
+
+      assert_received :cancel_all
+      assert_received {:pause, [queue: :media_fetching]}
+      assert_received {:resume, [queue: :media_fetching]}
+      assert_received {:scale, [queue: :media_fetching, limit: _]}
+      assert Settings.get!(:downloads_paused) == false
+    end
   end
 
   describe "pause/0 and resume/0" do

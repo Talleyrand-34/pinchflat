@@ -22,20 +22,38 @@ defmodule Pinchflat.Pages.DownloadsLive do
             Indexing keeps running in the background.
           </p>
         </div>
-        <button
-          phx-click="toggle_pause"
-          class={[
-            "inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium",
-            if(@paused, do: "border-meta-6 text-meta-6", else: "border-meta-3 text-meta-3")
-          ]}
-        >
-          <span class={["h-2 w-2 rounded-full", if(@paused, do: "bg-meta-6", else: "bg-meta-3 animate-pulse")]} />
-          <%= if @paused do %>
-            Paused · <span class="font-bold">Resume all</span>
-          <% else %>
-            Downloads running · <span class="font-bold">Pause all</span>
-          <% end %>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            phx-click="toggle_pause"
+            class={[
+              "inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium",
+              if(@paused, do: "border-meta-6 text-meta-6", else: "border-meta-3 text-meta-3")
+            ]}
+          >
+            <span class={["h-2 w-2 rounded-full", if(@paused, do: "bg-meta-6", else: "bg-meta-3 animate-pulse")]} />
+            <%= if @paused do %>
+              Paused · <span class="font-bold">Resume all</span>
+            <% else %>
+              Downloads running · <span class="font-bold">Pause all</span>
+            <% end %>
+          </button>
+
+          <button
+            phx-click="stop_all"
+            data-confirm="Cancel every running and queued download? Media items are kept and can be re-queued."
+            class="inline-flex items-center gap-1.5 rounded-md border border-strokedark px-4 py-2 text-sm font-medium text-bodydark1 hover:bg-meta-4"
+          >
+            <.icon name="hero-stop-circle" class="h-4 w-4" /> Stop all
+          </button>
+
+          <button
+            phx-click="hard_reset"
+            data-confirm="Hard reset: cancel ALL download jobs (including stuck ones) and restart the download engine. Use this if downloads are frozen."
+            class="inline-flex items-center gap-1.5 rounded-md border border-meta-1 px-4 py-2 text-sm font-medium text-meta-1 hover:bg-meta-1/10"
+          >
+            <.icon name="hero-arrow-path" class="h-4 w-4" /> Hard reset
+          </button>
+        </div>
       </div>
 
       <form phx-change="global_search" phx-submit="global_search" class="relative mb-6">
@@ -362,6 +380,29 @@ defmodule Pinchflat.Pages.DownloadsLive do
     if paused, do: QueueControls.resume(), else: QueueControls.pause()
 
     {:noreply, socket |> load_settings() |> refresh()}
+  end
+
+  def handle_event("stop_all", _params, socket) do
+    {:ok, count} = QueueControls.stop_all()
+
+    {:noreply,
+     socket
+     |> put_flash(:info, "Stopped #{count} download #{pluralize_word(count, "job")}")
+     |> load_settings()
+     |> refresh()}
+  end
+
+  def handle_event("hard_reset", _params, socket) do
+    {:ok, count} = QueueControls.hard_reset()
+
+    {:noreply,
+     socket
+     |> put_flash(
+       :info,
+       "Hard reset: cleared #{count} download #{pluralize_word(count, "job")} and restarted the engine"
+     )
+     |> load_settings()
+     |> refresh()}
   end
 
   def handle_event("concurrency", %{"dir" => dir}, %{assigns: assigns} = socket) do

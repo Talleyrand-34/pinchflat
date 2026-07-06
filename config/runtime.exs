@@ -65,7 +65,9 @@ config :pinchflat, Oban,
      crontab: [
        {"#{current_minute} #{current_hour} * * *", Pinchflat.YtDlp.UpdateWorker},
        {"0 1 * * *", Pinchflat.Downloading.MediaRetentionWorker},
-       {"0 2 * * *", Pinchflat.Downloading.MediaQualityUpgradeWorker}
+       {"0 2 * * *", Pinchflat.Downloading.MediaQualityUpgradeWorker},
+       # Every 2 minutes: log an analysis if downloads look frozen (see DownloadWatchdogWorker).
+       {"*/2 * * * *", Pinchflat.Downloading.DownloadWatchdogWorker}
      ]}
   ]
 

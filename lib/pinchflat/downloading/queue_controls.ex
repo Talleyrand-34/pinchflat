@@ -11,11 +11,15 @@ defmodule Pinchflat.Downloading.QueueControls do
   """
 
   require Logger
+  import Ecto.Query, warn: false
 
   alias Pinchflat.Settings
+  alias Pinchflat.Downloading.MediaDownloadWorker
 
   @queue :media_fetching
   @min_concurrency 1
+  # Oban states a download job can be in before it reaches a terminal state.
+  @active_states ~w(available scheduled executing retryable)
 
   @doc "The Oban queue the dashboard controls."
   def queue, do: @queue
@@ -57,6 +61,48 @@ defmodule Pinchflat.Downloading.QueueControls do
     :ok = oban().scale_queue(queue: @queue, limit: clamped)
     {:ok, _} = Settings.set(download_concurrency: clamped)
     {:ok, clamped}
+  end
+
+  @doc """
+  Stops all downloads NOW by cancelling every non-terminal download job (queued, scheduled,
+  executing, retryable). Unlike `pause/0`, this also cancels in-flight downloads instead of letting
+  them finish. Media items are untouched and can be re-queued later.
+
+  Returns {:ok, cancelled_count}
+  """
+  def stop_all do
+    {:ok, cancel_active_download_jobs()}
+  end
+
+  @doc """
+  Hard-resets a wedged download engine: cancels every non-terminal download job (clearing any
+  orphaned "executing" jobs left by a restart that fill the queue), then re-initializes the queue
+  producer (pause→resume) and re-applies the concurrency limit so downloads start flowing again.
+
+  Use this when downloads appear frozen. Returns {:ok, cancelled_count}
+  """
+  def hard_reset do
+    count = cancel_active_download_jobs()
+
+    # Re-initialize the queue producer to drop any stale executing-slot tracking, then resume.
+    :ok = oban().pause_queue(queue: @queue)
+    :ok = oban().resume_queue(queue: @queue)
+    {:ok, _} = Settings.set(downloads_paused: false)
+    {:ok, _} = set_concurrency(current_concurrency())
+
+    Logger.warning("[queue_controls] Hard reset downloads: cancelled #{count} job(s) and restarted the engine")
+    {:ok, count}
+  end
+
+  defp cancel_active_download_jobs do
+    worker = Oban.Worker.to_string(MediaDownloadWorker)
+    query = from(j in Oban.Job, where: j.worker == ^worker and j.state in @active_states)
+
+    case oban().cancel_all_jobs(query) do
+      {:ok, count} when is_integer(count) -> count
+      count when is_integer(count) -> count
+      _ -> 0
+    end
   end
 
   @doc """

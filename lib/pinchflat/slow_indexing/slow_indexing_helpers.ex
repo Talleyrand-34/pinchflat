@@ -162,6 +162,10 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
       |> Enum.flat_map(fn url ->
         case YtDlpMedia.get_media_attributes(url, command_opts, runner_opts) do
           {:ok, media_attrs} ->
+            # Create + enqueue each item as it's fetched so a large list shows incremental progress
+            # and survives a restart mid-run (the caller re-upserts, which is idempotent). Without
+            # this, nothing appears until every URL has been fetched.
+            create_media_item_and_enqueue_download(source, media_attrs)
             [media_attrs]
 
           err ->
