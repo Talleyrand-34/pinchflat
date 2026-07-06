@@ -21,7 +21,16 @@ defmodule PinchflatWeb.Telemetry do
 
   @doc false
   def job_state_change_broadcast(_event, _measure, _meta, _config) do
-    PinchflatWeb.Endpoint.broadcast("job:state", "change", nil)
+    # Oban starts (and runs jobs) before the Endpoint during boot, and the Endpoint
+    # is torn down before Oban during shutdown. In both windows Endpoint.broadcast/3
+    # raises :badarg because the Endpoint's config ETS table isn't available. A raising
+    # telemetry handler gets permanently detached, which would silently kill all live
+    # job:state updates for the rest of the VM's life, so guard and never let it raise.
+    if Process.whereis(PinchflatWeb.Endpoint) do
+      PinchflatWeb.Endpoint.broadcast("job:state", "change", nil)
+    end
+  rescue
+    _ -> :ok
   end
 
   def metrics do
