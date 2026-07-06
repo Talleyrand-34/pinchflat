@@ -56,11 +56,11 @@ defmodule Pinchflat.Downloading.QueueControlsTest do
       assert Settings.get!(:download_concurrency) == 4
     end
 
-    test "clamps to the allowed bounds" do
-      {min, max} = QueueControls.concurrency_bounds()
+    test "clamps up to the minimum but has no maximum" do
+      {min, :infinity} = QueueControls.concurrency_bounds()
 
       assert {:ok, ^min} = QueueControls.set_concurrency(0)
-      assert {:ok, ^max} = QueueControls.set_concurrency(max + 100)
+      assert {:ok, 500} = QueueControls.set_concurrency(500)
     end
   end
 

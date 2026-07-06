@@ -201,6 +201,33 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
     end
   end
 
+  describe "retry_errored_downloads_for/1" do
+    test "enqueues forced jobs only for errored, undownloaded, non-prevented items" do
+      source = source_fixture()
+      errored = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "boom")
+      _clean = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: nil)
+      _downloaded = media_item_fixture(source_id: source.id, media_filepath: "/v/a.mp4", last_error: "boom")
+
+      _prevented =
+        media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "boom", prevent_download: true)
+
+      assert {:ok, 1} = DownloadingHelpers.retry_errored_downloads_for(source)
+
+      assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => errored.id, "force" => true})
+    end
+  end
+
+  describe "retry_download/1" do
+    test "enqueues a forced job for the given media item" do
+      source = source_fixture()
+      media_item = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "boom")
+
+      assert {:ok, _task} = DownloadingHelpers.retry_download(media_item)
+
+      assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => media_item.id, "force" => true})
+    end
+  end
+
   defp set_job_state(job_id, state) do
     Oban.Job
     |> where([j], j.id == ^job_id)

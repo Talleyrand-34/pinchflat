@@ -37,6 +37,9 @@ defmodule Pinchflat.Sources.Source do
     title_filter_regex
     media_profile_id
     output_path_template_override
+    media_storage_directory
+    media_urls
+    prune_removed_videos
     marked_for_deletion_at
     min_duration_seconds
     max_duration_seconds
@@ -75,7 +78,7 @@ defmodule Pinchflat.Sources.Source do
     field :description, :string
     field :collection_name, :string
     field :collection_id, :string
-    field :collection_type, Ecto.Enum, values: [:channel, :playlist]
+    field :collection_type, Ecto.Enum, values: [:channel, :playlist, :videos]
     field :index_frequency_minutes, :integer, default: 60 * 24
     field :fast_index, :boolean, default: false
     field :cookie_behaviour, Ecto.Enum, values: [:disabled, :when_needed, :all_operations], default: :disabled
@@ -87,6 +90,14 @@ defmodule Pinchflat.Sources.Source do
     field :original_url, :string
     field :title_filter_regex, :string
     field :output_path_template_override, :string
+    # For a `:videos` source: the user-supplied newline-separated list of individual video URLs.
+    field :media_urls, :string
+    # For a `:videos` source: when true, saving a shorter list deletes the media items (and files)
+    # whose URL is no longer present. When false, removed links keep their downloaded files.
+    field :prune_removed_videos, :boolean, default: false
+    # Optional per-source base directory (absolute path, confined to :media_directory). When set,
+    # all of this source's outputs are written under it instead of the global media directory.
+    field :media_storage_directory, :string
 
     field :min_duration_seconds, :integer
     field :max_duration_seconds, :integer
@@ -111,28 +122,40 @@ defmodule Pinchflat.Sources.Source do
 
   @doc false
   def changeset(source, attrs, validation_stage) do
-    # See above for rationale
-    required_fields =
-      if validation_stage == :initial do
-        @initially_required_fields
-      else
-        @pre_insert_required_fields
-      end
-
     source
     |> cast(attrs, @allowed_fields)
+    |> force_fast_index_off_for_videos()
     |> dynamic_default(:custom_name, fn cs -> get_field(cs, :collection_name) end)
     |> dynamic_default(:uuid, fn _ -> Ecto.UUID.generate() end)
-    |> validate_required(required_fields)
+    |> then(&validate_required(&1, required_fields_for(&1, validation_stage)))
     |> validate_title_regex()
     |> validate_min_and_max_durations()
+    |> validate_and_confine_storage_directory()
+    |> validate_media_urls()
     |> validate_number(:retention_period_days, greater_than_or_equal_to: 0)
     # Ensures it ends with `.{{ ext }}` or `.%(ext)s` or similar (with a little wiggle room)
     |> validate_format(:output_path_template_override, MediaProfile.ext_regex(), message: "must end with .{{ ext }}")
-    |> validate_format(:original_url, youtube_channel_or_playlist_regex(), message: "must be a channel or playlist URL")
+    |> validate_original_url_format()
     |> cast_assoc(:metadata, with: &SourceMetadata.changeset/2, required: false)
     |> unique_constraint([:collection_id, :media_profile_id, :title_filter_regex], error_key: :original_url)
   end
+
+  # A `:videos` source has no single collection URL — `original_url` is synthesized server-side, so
+  # it isn't required at the fail-fast `:initial` stage; instead the URL list is required.
+  defp required_fields_for(changeset, validation_stage) do
+    base = if validation_stage == :initial, do: @initially_required_fields, else: @pre_insert_required_fields
+
+    if get_field(changeset, :collection_type) == :videos do
+      (base -- [:original_url]) ++ [:media_urls]
+    else
+      base
+    end
+  end
+
+  # Splits a `:videos` source's raw URL list into individual URLs (URLs never contain whitespace).
+  def parse_media_urls(%Source{media_urls: text}), do: parse_media_urls(text)
+  def parse_media_urls(text) when is_binary(text), do: String.split(text, ~r/\s+/, trim: true)
+  def parse_media_urls(_), do: []
 
   @doc false
   def index_frequency_when_fast_indexing do
@@ -171,6 +194,76 @@ defmodule Pinchflat.Sources.Source do
   end
 
   defp validate_title_regex(changeset), do: changeset
+
+  # The channel/playlist regex rejects individual-video URLs, so it must not run for `:videos`.
+  defp validate_original_url_format(changeset) do
+    if get_field(changeset, :collection_type) == :videos do
+      changeset
+    else
+      validate_format(changeset, :original_url, youtube_channel_or_playlist_regex(),
+        message: "must be a channel or playlist URL"
+      )
+    end
+  end
+
+  # For a `:videos` source, require at least one line and that each line is a http(s):// URL.
+  defp validate_media_urls(changeset) do
+    if get_field(changeset, :collection_type) == :videos do
+      urls = changeset |> get_field(:media_urls) |> parse_media_urls()
+
+      cond do
+        urls == [] -> add_error(changeset, :media_urls, "add at least one video URL")
+        Enum.all?(urls, &(&1 =~ ~r{^https?://}i)) -> changeset
+        true -> add_error(changeset, :media_urls, "every line must be a http:// or https:// URL")
+      end
+    else
+      changeset
+    end
+  end
+
+  # A `:videos` source has no RSS feed, so fast indexing can never work — force it off.
+  defp force_fast_index_off_for_videos(changeset) do
+    if get_field(changeset, :collection_type) == :videos do
+      put_change(changeset, :fast_index, false)
+    else
+      changeset
+    end
+  end
+
+  # Normalizes and confines a user-supplied storage directory to the media root (blocking `../`
+  # traversal), storing the resolved absolute path. A blank value clears the override (reverts to
+  # the global media directory).
+  defp validate_and_confine_storage_directory(changeset) do
+    case get_change(changeset, :media_storage_directory) do
+      nil ->
+        changeset
+
+      dir ->
+        case confine_to_media_root(dir) do
+          {:ok, nil} -> put_change(changeset, :media_storage_directory, nil)
+          {:ok, abs} -> put_change(changeset, :media_storage_directory, abs)
+          {:error, _} -> add_error(changeset, :media_storage_directory, "must be inside the downloads directory")
+        end
+    end
+  end
+
+  defp confine_to_media_root(dir) do
+    root = Path.expand(Application.get_env(:pinchflat, :media_directory))
+
+    case String.trim(to_string(dir)) do
+      "" ->
+        {:ok, nil}
+
+      trimmed ->
+        candidate = root |> Path.join(String.trim_leading(trimmed, "/")) |> Path.expand()
+
+        if candidate == root or String.starts_with?(candidate, root <> "/") do
+          {:ok, candidate}
+        else
+          {:error, :unsafe}
+        end
+    end
+  end
 
   defp validate_min_and_max_durations(changeset) do
     min_duration = get_change(changeset, :min_duration_seconds)

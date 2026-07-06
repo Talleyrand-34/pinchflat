@@ -134,4 +134,40 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
     |> Repo.all()
     |> Enum.map(&MediaDownloadWorker.kickoff_with_task/1)
   end
+
+  @doc """
+  Re-enqueues download jobs for every media item of a source whose last download attempt errored
+  and which is still un-downloaded and not download-prevented. Powers the downloads dashboard's
+  "retry all errored" action. Uses `force: true` so it works even when the source is stopped.
+
+  Returns {:ok, count} where count is the number of jobs enqueued.
+  """
+  def retry_errored_downloads_for(%Source{} = source) do
+    items =
+      MediaQuery.new()
+      |> where(
+        ^dynamic(
+          [m],
+          ^MediaQuery.for_source(source) and
+            ^MediaQuery.errored() and
+            is_nil(m.media_filepath) and
+            not (^MediaQuery.download_prevented())
+        )
+      )
+      |> Repo.all()
+
+    Enum.each(items, &MediaDownloadWorker.kickoff_with_task(&1, %{"force" => true}))
+
+    {:ok, length(items)}
+  end
+
+  @doc """
+  Re-enqueues a download job for a single media item, forcing the download even when the source is
+  stopped. Powers the downloads dashboard's per-item "retry" action.
+
+  Returns {:ok, %Task{}} | {:error, any()}
+  """
+  def retry_download(%MediaItem{} = media_item) do
+    MediaDownloadWorker.kickoff_with_task(media_item, %{"force" => true})
+  end
 end

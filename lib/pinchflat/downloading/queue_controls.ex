@@ -16,13 +16,12 @@ defmodule Pinchflat.Downloading.QueueControls do
 
   @queue :media_fetching
   @min_concurrency 1
-  @max_concurrency 12
 
   @doc "The Oban queue the dashboard controls."
   def queue, do: @queue
 
-  @doc "Allowed concurrency bounds, as {min, max}."
-  def concurrency_bounds, do: {@min_concurrency, @max_concurrency}
+  @doc "Allowed concurrency bounds, as {min, max}. There is no maximum (`:infinity`)."
+  def concurrency_bounds, do: {@min_concurrency, :infinity}
 
   @doc """
   Pauses all downloads (holds the media_fetching queue). In-flight jobs finish; nothing new
@@ -54,7 +53,7 @@ defmodule Pinchflat.Downloading.QueueControls do
   Returns {:ok, applied_value}
   """
   def set_concurrency(n) when is_integer(n) do
-    clamped = n |> max(@min_concurrency) |> min(@max_concurrency)
+    clamped = max(n, @min_concurrency)
     :ok = oban().scale_queue(queue: @queue, limit: clamped)
     {:ok, _} = Settings.set(download_concurrency: clamped)
     {:ok, clamped}

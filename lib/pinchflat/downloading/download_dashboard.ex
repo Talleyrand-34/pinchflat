@@ -119,21 +119,59 @@ defmodule Pinchflat.Downloading.DownloadDashboard do
   end
 
   @doc """
-  Lists media items for a source filtered by dashboard tab, newest upload first. Tabs:
-  `"all"`, `"downloaded"`, `"pending"` (queued, excludes errored), `"other"` (errored or ignored).
+  Lists media items for a source filtered by dashboard tab, most-recently-modified first (by
+  `updated_at`). Tabs: `"all"`, `"downloaded"`, `"pending"` (queued, excludes errored),
+  `"other"` (errored or ignored).
 
-  Returns [%MediaItem{}, ...]
+  Options:
+    * `:limit` (default 10) — page size.
+    * `:search` — optional FTS5 term; filters within the tab.
+
+  Returns `%{rows: [%MediaItem{}, ...], has_more: boolean}`. `has_more` is derived by fetching
+  one extra row (limit + 1) so we avoid a count scan over large sources.
   """
   def list_media_for(source_id, tab, opts \\ []) do
     limit = Keyword.get(opts, :limit, 10)
+    search = Keyword.get(opts, :search)
+
+    rows =
+      MediaQuery.new()
+      |> MediaQuery.require_assoc(:media_profile)
+      |> where(^dynamic(^MediaQuery.for_source(source_id) and ^tab_filter(tab)))
+      |> maybe_search(search)
+      |> order_by([mi], desc: mi.updated_at, desc: mi.id)
+      |> limit(^(limit + 1))
+      |> Repo.all()
+
+    %{rows: Enum.take(rows, limit), has_more: length(rows) > limit}
+  end
+
+  @doc """
+  Full-text search across downloaded media items in every source, most-recently-modified first.
+  Used by the global search box on the dashboard. Preloads `:source` for linking.
+
+  Returns [%MediaItem{}, ...]
+  """
+  def search_downloaded(term, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 50)
 
     MediaQuery.new()
-    |> MediaQuery.require_assoc(:media_profile)
-    |> where(^dynamic(^MediaQuery.for_source(source_id) and ^tab_filter(tab)))
-    |> order_by([mi], desc: mi.uploaded_at, desc: mi.id)
+    |> where(^MediaQuery.downloaded())
+    |> maybe_search(term)
+    |> order_by([mi], desc: mi.updated_at, desc: mi.id)
     |> limit(^limit)
+    |> preload(:source)
     |> Repo.all()
   end
+
+  defp maybe_search(query, term) when is_binary(term) do
+    case String.trim(term) do
+      "" -> query
+      _ -> query |> MediaQuery.require_assoc(:media_items_search_index) |> where(^MediaQuery.matches_search_term(term))
+    end
+  end
+
+  defp maybe_search(query, _term), do: query
 
   defp tab_filter("downloaded"), do: MediaQuery.downloaded()
   defp tab_filter("pending"), do: dynamic([m], ^MediaQuery.pending() and is_nil(m.last_error))

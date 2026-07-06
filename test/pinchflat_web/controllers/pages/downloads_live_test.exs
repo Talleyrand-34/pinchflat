@@ -63,6 +63,69 @@ defmodule PinchflatWeb.Pages.DownloadsLiveTest do
     end
   end
 
+  describe "expanded file list" do
+    test "shows a Last modified column when a source is expanded", %{conn: conn} do
+      source = source_fixture()
+      _mi = media_item_fixture(source_id: source.id, media_filepath: nil)
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      html = view |> element("button[phx-value-id='#{source.id}'][phx-click='toggle_expand']") |> render_click()
+
+      assert html =~ "Last modified"
+    end
+
+    test "load more appears when there are more than a page of items", %{conn: conn} do
+      source = source_fixture()
+      for _ <- 1..15, do: media_item_fixture(source_id: source.id, media_filepath: nil)
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      html = view |> element("button[phx-value-id='#{source.id}'][phx-click='toggle_expand']") |> render_click()
+
+      assert html =~ "Load more"
+      assert has_element?(view, "button[phx-click='load_more_files']")
+    end
+  end
+
+  describe "error management" do
+    test "retry all errored enqueues forced jobs for errored items", %{conn: conn} do
+      source = source_fixture()
+      errored = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "boom")
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      view |> element("button[phx-value-id='#{source.id}'][phx-click='toggle_expand']") |> render_click()
+      view |> element("button[phx-value-id='#{source.id}'][phx-click='retry_errored']") |> render_click()
+
+      assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => errored.id, "force" => true})
+    end
+
+    test "retry one enqueues a forced job for a single errored item", %{conn: conn} do
+      source = source_fixture()
+      errored = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "boom")
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      view |> element("button[phx-value-id='#{source.id}'][phx-click='toggle_expand']") |> render_click()
+      view |> element("button[phx-click='set_tab'][phx-value-tab='other']") |> render_click()
+      view |> element("button[phx-value-id='#{errored.id}'][phx-click='retry_one']") |> render_click()
+
+      assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => errored.id, "force" => true})
+    end
+  end
+
+  describe "global search" do
+    test "searching surfaces matching downloaded videos", %{conn: conn} do
+      source = source_fixture()
+      _match = media_item_fixture(source_id: source.id, title: "Elixir Deep Dive", media_filepath: "/v/a.mp4")
+      _other = media_item_fixture(source_id: source.id, title: "Ruby Basics", media_filepath: "/v/b.mp4")
+      {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})
+
+      html = render_change(element(view, "form[phx-change='global_search']"), %{search: "Elixir"})
+
+      assert html =~ "Elixir Deep Dive"
+      assert html =~ "Search results"
+      refute html =~ "Ruby Basics"
+    end
+  end
+
   describe "global controls" do
     test "pause all persists the paused flag", %{conn: conn} do
       {:ok, view, _html} = live_isolated(conn, DownloadsLive, session: %{})

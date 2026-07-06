@@ -809,6 +809,138 @@ defmodule Pinchflat.SourcesTest do
     end
   end
 
+  describe "create_source/2 for video-list sources" do
+    test "synthesizes collection details from the URL list without any yt-dlp call" do
+      # No YtDlpRunnerMock expectation is set: if get_source_details were called, Mox would fail.
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "My picks",
+        media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb"
+      }
+
+      assert {:ok, %Source{} = source} = Sources.create_source(attrs)
+      assert source.collection_type == :videos
+      assert source.collection_name == "My picks"
+      assert is_binary(source.collection_id)
+      assert source.original_url == "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+      assert source.media_urls =~ "bbbbbbbbbbb"
+    end
+
+    test "accepts individual video URLs (the channel/playlist regex is not applied)" do
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "Watch list",
+        media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+      }
+
+      assert {:ok, %Source{}} = Sources.create_source(attrs)
+    end
+
+    test "requires at least one URL" do
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "Empty",
+        media_urls: "   \n  "
+      }
+
+      assert {:error, changeset} = Sources.create_source(attrs)
+      assert "add at least one video URL" in errors_on(changeset).media_urls
+    end
+
+    test "rejects a line that isn't a http(s) URL" do
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "Bad",
+        media_urls: "https://ok.example/v\nnot a url"
+      }
+
+      assert {:error, changeset} = Sources.create_source(attrs)
+      assert Enum.any?(errors_on(changeset).media_urls, &(&1 =~ "http"))
+    end
+
+    test "forces fast_index off" do
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "No fast index",
+        fast_index: true,
+        media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+      }
+
+      assert {:ok, %Source{} = source} = Sources.create_source(attrs)
+      refute source.fast_index
+    end
+
+    test "does not enqueue channel-metadata storage" do
+      attrs = %{
+        media_profile_id: media_profile_fixture().id,
+        collection_type: :videos,
+        custom_name: "No metadata",
+        media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+      }
+
+      assert {:ok, _source} = Sources.create_source(attrs)
+      refute_enqueued(worker: SourceMetadataStorageWorker)
+    end
+  end
+
+  describe "update_source/3 for video-list sources" do
+    test "changing the URL list re-indexes" do
+      source =
+        source_fixture(
+          collection_type: :videos,
+          custom_name: "List",
+          media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+        )
+
+      assert {:ok, _source} =
+               Sources.update_source(source, %{
+                 media_urls: "https://www.youtube.com/watch?v=aaaaaaaaaaa\nhttps://youtu.be/ccccccccccc"
+               })
+
+      assert_enqueued(worker: MediaCollectionIndexingWorker, args: %{"id" => source.id})
+    end
+  end
+
+  describe "media_storage_directory" do
+    alias Pinchflat.Media.StorageMigrationWorker
+
+    test "confines a valid subpath to an absolute path under the media root" do
+      source = source_fixture()
+      root = Path.expand(Application.get_env(:pinchflat, :media_directory))
+
+      assert {:ok, updated} = Sources.update_source(source, %{media_storage_directory: "MyChannel"})
+      assert updated.media_storage_directory == Path.join(root, "MyChannel")
+    end
+
+    test "rejects a path that escapes the media root" do
+      source = source_fixture()
+
+      assert {:error, changeset} = Sources.update_source(source, %{media_storage_directory: "../../etc"})
+      assert "must be inside the downloads directory" in errors_on(changeset).media_storage_directory
+    end
+
+    test "changing the directory enqueues a storage migration" do
+      source = source_fixture()
+
+      assert {:ok, _updated} = Sources.update_source(source, %{media_storage_directory: "MovedHere"})
+
+      assert_enqueued(worker: StorageMigrationWorker, args: %{"id" => source.id})
+    end
+
+    test "an unchanged directory does not enqueue a migration" do
+      source = source_fixture()
+
+      assert {:ok, _updated} = Sources.update_source(source, %{custom_name: "renamed"})
+
+      refute_enqueued(worker: StorageMigrationWorker)
+    end
+  end
+
   describe "delete_source/2" do
     test "it deletes the source" do
       source = source_fixture()

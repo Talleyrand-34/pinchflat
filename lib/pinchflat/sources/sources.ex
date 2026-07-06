@@ -18,6 +18,7 @@ defmodule Pinchflat.Sources do
   alias Pinchflat.SlowIndexing.SlowIndexingHelpers
   alias Pinchflat.FastIndexing.FastIndexingHelpers
   alias Pinchflat.Metadata.SourceMetadataStorageWorker
+  alias Pinchflat.Media.StorageMigrationWorker
 
   @doc """
   Returns the relevant output path template for a source.
@@ -88,7 +89,7 @@ defmodule Pinchflat.Sources do
     case change_source(%Source{}, attrs, :initial) do
       %Ecto.Changeset{valid?: true} ->
         %Source{}
-        |> maybe_change_source_from_url(attrs)
+        |> populate_source_details(attrs)
         |> maybe_change_indexing_frequency()
         |> commit_and_handle_tasks(opts)
 
@@ -120,7 +121,7 @@ defmodule Pinchflat.Sources do
     case change_source(source, attrs, :initial) do
       %Ecto.Changeset{valid?: true} ->
         source
-        |> maybe_change_source_from_url(attrs)
+        |> populate_source_details(attrs)
         |> maybe_change_indexing_frequency()
         |> commit_and_handle_tasks(opts)
 
@@ -159,6 +160,36 @@ defmodule Pinchflat.Sources do
   """
   def change_source(%Source{} = source, attrs \\ %{}, validation_stage \\ :pre_insert) do
     Source.changeset(source, attrs, validation_stage)
+  end
+
+  # A `:videos` source is a user-supplied list of individual video URLs — there is no collection to
+  # interrogate, so we synthesize its collection fields locally instead of calling yt-dlp. Every
+  # other source type derives its details from the URL as before.
+  defp populate_source_details(%Source{} = source, attrs) do
+    changeset = change_source(source, attrs)
+
+    if Ecto.Changeset.get_field(changeset, :collection_type) == :videos do
+      add_video_list_details_to_changeset(source, changeset)
+    else
+      maybe_change_source_from_url(source, attrs)
+    end
+  end
+
+  defp add_video_list_details_to_changeset(source, changeset) do
+    urls = changeset |> Ecto.Changeset.get_field(:media_urls) |> Source.parse_media_urls()
+    collection_name = Ecto.Changeset.get_field(changeset, :custom_name) || "Video list"
+
+    collection_changes = %{
+      collection_type: :videos,
+      # A URL list has no natural collection id; a fresh UUID keeps the uniqueness constraint happy
+      # and is stable for the life of the source (only assigned when not already set).
+      collection_id: source.collection_id || Ecto.UUID.generate(),
+      collection_name: collection_name,
+      # `original_url` powers the show-page link and satisfies the pre-insert required field.
+      original_url: List.first(urls)
+    }
+
+    change_source(source, Map.merge(changeset.changes, collection_changes))
   end
 
   # NOTE: When operating in the ideal path, this effectively adds an API call
@@ -262,6 +293,7 @@ defmodule Pinchflat.Sources do
           maybe_handle_media_tasks(changeset, source)
           maybe_run_indexing_task(changeset, source)
           maybe_run_metadata_storage_task(changeset, source)
+          maybe_run_storage_migration_task(changeset, source)
         end
 
         {:ok, source}
@@ -307,6 +339,28 @@ defmodule Pinchflat.Sources do
     :ok
   end
 
+  # When a persisted source's storage directory changes, move its existing files to the new base
+  # in the background. `media_storage_directory` is nil when the source uses the global media
+  # directory, so both sides fall back to it to compute the actual from/to paths.
+  defp maybe_run_storage_migration_task(%{data: %{__meta__: %{state: :loaded}}} = changeset, source) do
+    case Ecto.Changeset.fetch_change(changeset, :media_storage_directory) do
+      {:ok, new_dir} ->
+        from = changeset.data.media_storage_directory || global_media_directory()
+        to = new_dir || global_media_directory()
+
+        if Path.expand(from) != Path.expand(to) do
+          StorageMigrationWorker.kickoff_with_task(source, from, to)
+        end
+
+      :error ->
+        :ok
+    end
+  end
+
+  defp maybe_run_storage_migration_task(_changeset, _source), do: :ok
+
+  defp global_media_directory, do: Application.get_env(:pinchflat, :media_directory)
+
   defp maybe_run_indexing_task(changeset, source) do
     case changeset.data do
       # If the changeset is new (not persisted), attempt indexing no matter what
@@ -326,18 +380,23 @@ defmodule Pinchflat.Sources do
   end
 
   defp maybe_run_metadata_storage_task(changeset, source) do
-    case {changeset.data, changeset.changes} do
-      # If the changeset is new (not persisted), fetch metadata no matter what
-      {%{__meta__: %{state: :built}}, _} ->
-        SourceMetadataStorageWorker.kickoff_with_task(source)
+    # A `:videos` source has no channel/playlist banner or avatar to fetch, so skip metadata storage.
+    if Ecto.Changeset.get_field(changeset, :collection_type) == :videos do
+      :ok
+    else
+      case {changeset.data, changeset.changes} do
+        # If the changeset is new (not persisted), fetch metadata no matter what
+        {%{__meta__: %{state: :built}}, _} ->
+          SourceMetadataStorageWorker.kickoff_with_task(source)
 
-      # If the record has been persisted, only fetch metadata if the
-      # original_url has changed
-      {_, %{original_url: _}} ->
-        SourceMetadataStorageWorker.kickoff_with_task(source)
+        # If the record has been persisted, only fetch metadata if the
+        # original_url has changed
+        {_, %{original_url: _}} ->
+          SourceMetadataStorageWorker.kickoff_with_task(source)
 
-      _ ->
-        :ok
+        _ ->
+          :ok
+      end
     end
   end
 
@@ -347,6 +406,11 @@ defmodule Pinchflat.Sources do
     applied_changes = Ecto.Changeset.apply_changes(changeset)
 
     case {current_changes, applied_changes} do
+      # A `:videos` source's list of links changed — re-index to pick up any newly-added URLs (and
+      # to reconcile removed ones when `prune_removed_videos` is on).
+      {%{media_urls: _}, %{enabled: true}} ->
+        SlowIndexingHelpers.kickoff_indexing_task(source)
+
       {%{index_frequency_minutes: mins}, %{enabled: true}} when mins > 0 ->
         SlowIndexingHelpers.kickoff_indexing_task(source)
 

@@ -52,4 +52,47 @@ defmodule Pinchflat.Downloading.DownloadDashboardTest do
       refute deleted.id in ids
     end
   end
+
+  describe "list_media_for/3" do
+    test "paginates with has_more via limit + 1", %{source: source} do
+      # setup already inserted 7 items for this source
+      %{rows: rows, has_more: has_more} = DownloadDashboard.list_media_for(source.id, "all", limit: 3)
+
+      assert length(rows) == 3
+      assert has_more == true
+
+      %{rows: rows, has_more: has_more} = DownloadDashboard.list_media_for(source.id, "all", limit: 100)
+
+      assert length(rows) == 7
+      assert has_more == false
+    end
+
+    test "orders most-recently-modified first (updated_at desc, id desc)", %{source: source} do
+      newest = media_item_fixture(source_id: source.id, media_filepath: nil, title: "newest")
+
+      %{rows: [first | _]} = DownloadDashboard.list_media_for(source.id, "all", limit: 10)
+
+      assert first.id == newest.id
+    end
+
+    test "filters by search term within the source", %{source: source} do
+      _match = media_item_fixture(source_id: source.id, media_filepath: nil, title: "Unicorn Anthem")
+
+      %{rows: rows} = DownloadDashboard.list_media_for(source.id, "all", search: "Unicorn")
+
+      assert Enum.map(rows, & &1.title) == ["Unicorn Anthem"]
+    end
+  end
+
+  describe "search_downloaded/2" do
+    test "returns only downloaded items matching the term, across sources" do
+      other_source = source_fixture()
+      match = media_item_fixture(source_id: other_source.id, media_filepath: "/v/x.mp4", title: "Zebra Report")
+      _undownloaded = media_item_fixture(source_id: other_source.id, media_filepath: nil, title: "Zebra Draft")
+
+      results = DownloadDashboard.search_downloaded("Zebra")
+
+      assert Enum.map(results, & &1.id) == [match.id]
+    end
+  end
 end

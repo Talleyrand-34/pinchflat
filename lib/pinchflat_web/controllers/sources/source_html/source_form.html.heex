@@ -10,20 +10,56 @@
     Oops, something went wrong! Please check the errors below.
   </.error>
 
-  <section x-data="{ mediaProfileId: null }" class="flex flex-col gap-6">
+  <% source_kind =
+    if Ecto.Changeset.get_field(@changeset, :collection_type) == :videos, do: "videos", else: "collection" %>
+  <% editing_existing = @changeset.data.__meta__.state == :loaded %>
+  <section x-data={"{ mediaProfileId: null, kind: '#{source_kind}' }"} class="flex flex-col gap-6">
     <.field_section title="General Options">
       <:aside>
         <span class="cursor-pointer hover:underline" x-on:click="advancedMode = !advancedMode">
           Editing Mode: <span x-text="advancedMode ? 'Advanced' : 'Standard'"></span>
         </span>
       </:aside>
-      <.input
-        field={f[:original_url]}
-        type="text"
-        label="Source URL"
-        help="URL of a channel or playlist (required)"
-        x-init="$el.focus()"
-      />
+
+      <div :if={not editing_existing}>
+        <span class="mb-2 block text-sm font-medium text-white">Source type</span>
+        <div class="flex flex-wrap gap-2">
+          <label
+            class="flex cursor-pointer items-center gap-2 rounded-lg border border-strokedark px-4 py-2.5 text-sm text-bodydark1"
+            x-bind:class="kind === 'collection' && 'border-primary text-white'"
+          >
+            <input type="radio" name="__source_kind" value="collection" x-model="kind" class="accent-primary" />
+            Channel or playlist
+          </label>
+          <label
+            class="flex cursor-pointer items-center gap-2 rounded-lg border border-strokedark px-4 py-2.5 text-sm text-bodydark1"
+            x-bind:class="kind === 'videos' && 'border-primary text-white'"
+          >
+            <input type="radio" name="__source_kind" value="videos" x-model="kind" class="accent-primary" />
+            List of videos
+          </label>
+        </div>
+      </div>
+
+      <template x-if="kind === 'videos'">
+        <input type="hidden" name="source[collection_type]" value="videos" />
+      </template>
+
+      <div x-show="kind === 'collection'">
+        <.input field={f[:original_url]} type="text" label="Source URL" help="URL of a channel or playlist (required)" />
+      </div>
+
+      <div x-show="kind === 'videos'" x-cloak>
+        <.input
+          field={f[:media_urls]}
+          type="textarea"
+          rows="6"
+          inputclass="font-mono"
+          label="Video URLs"
+          help="Paste one video URL per line. Each becomes a downloaded video under this source."
+        />
+      </div>
+
       <.input
         field={f[:custom_name]}
         type="text"
@@ -38,6 +74,15 @@
         help="Sets your preferences for what media to look for and how to store it"
         x-model.fill="mediaProfileId"
       />
+
+      <div x-show="kind === 'videos'" x-cloak>
+        <.input
+          field={f[:prune_removed_videos]}
+          type="toggle"
+          label="Delete videos removed from the list"
+          help="When on, saving a shorter list deletes the media items and their files that are no longer in it. When off, they're kept."
+        />
+      </div>
     </.field_section>
 
     <.field_section title="Indexing Options" x-data="{ fastIndexingEnabled: null }">
@@ -50,7 +95,7 @@
         x-init="$watch('fastIndexingEnabled', v => v && ($el.value = 30 * 24 * 60))"
         help="Indexing is the process of checking for media to download. For best results, set this to the longest delay you can tolerate for this source"
       />
-      <div phx-click={show_modal("upgrade-modal")}>
+      <div phx-click={show_modal("upgrade-modal")} x-show="kind !== 'videos'">
         <.input
           field={f[:fast_index]}
           type="toggle"
@@ -128,6 +173,17 @@
         min="0"
         help="Days between when media is <em>downloaded</em> and when it's deleted. Leave blank to keep media indefinitely"
         html_help={true}
+      />
+    </.field_section>
+
+    <.field_section title="Storage location" subtitle="Where this source's files are saved on disk">
+      <.input
+        field={f[:media_storage_directory]}
+        type="text"
+        inputclass="font-mono"
+        label="Download directory"
+        placeholder={Application.get_env(:pinchflat, :media_directory)}
+        help="Base folder for this source, under your downloads volume. Leave blank to use the default. Saving moves this source's existing files to the new folder in the background."
       />
     </.field_section>
 

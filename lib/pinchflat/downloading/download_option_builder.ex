@@ -194,7 +194,13 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
     additional_options_map = output_options_map(media_item_with_preloads)
     {:ok, output_path} = OutputPathBuilder.build(string, additional_options_map)
 
-    Path.join(base_directory(), output_path)
+    Path.join(source_base_directory(media_item_with_preloads), output_path)
+  end
+
+  # A source may override the base directory (`media_storage_directory`) so all of its outputs land
+  # in a dedicated folder; otherwise fall back to the global media directory.
+  defp source_base_directory(media_item_with_preloads) do
+    media_item_with_preloads.source.media_storage_directory || base_directory()
   end
 
   defp output_options_map(media_item_with_preloads) do

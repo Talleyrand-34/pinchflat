@@ -232,6 +232,48 @@ defmodule Pinchflat.Utils.FilesystemUtilsTest do
     end
   end
 
+  describe "hash_file/1" do
+    test "produces a stable digest and distinguishes differing contents" do
+      a = FilesystemUtils.generate_metadata_tmpfile(:json)
+      b = FilesystemUtils.generate_metadata_tmpfile(:json)
+      File.write!(a, "hello world")
+      File.write!(b, "hello world")
+
+      assert FilesystemUtils.hash_file(a) == FilesystemUtils.hash_file(b)
+
+      File.write!(b, "different")
+      refute FilesystemUtils.hash_file(a) == FilesystemUtils.hash_file(b)
+
+      File.rm!(a)
+      File.rm!(b)
+    end
+  end
+
+  describe "mv_p!/2" do
+    test "moves a file, creating destination directories, and removes the original" do
+      source = FilesystemUtils.generate_metadata_tmpfile(:json)
+      File.write!(source, "payload")
+      destination = Path.join([tmpfile_directory(), "moved", "sub", "out.json"])
+
+      assert :ok = FilesystemUtils.mv_p!(source, destination)
+
+      assert File.read!(destination) == "payload"
+      refute File.exists?(source)
+
+      File.rm!(destination)
+    end
+
+    test "is a no-op when source and destination are the same file" do
+      source = FilesystemUtils.generate_metadata_tmpfile(:json)
+      File.write!(source, "payload")
+
+      assert :ok = FilesystemUtils.mv_p!(source, source)
+      assert File.read!(source) == "payload"
+
+      File.rm!(source)
+    end
+  end
+
   defp tmpfile_directory do
     Application.get_env(:pinchflat, :tmpfile_directory)
   end

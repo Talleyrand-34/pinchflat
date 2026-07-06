@@ -304,6 +304,81 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
     end
   end
 
+  describe "index_and_enqueue_download_for_media_items/2 for a :videos source" do
+    setup do
+      # A :videos source fetches each URL individually via :get_media_attributes (not the collection
+      # enumerator). Return per-URL JSON with an id derived from the URL's `v=` param.
+      stub(YtDlpRunnerMock, :run, fn url, :get_media_attributes, _opts, _ot, _addl ->
+        id = url |> String.split("=") |> List.last()
+
+        json =
+          Phoenix.json_library().encode!(%{
+            id: id,
+            title: "Title #{id}",
+            original_url: url,
+            live_status: "not_live",
+            upload_date: "20230101"
+          })
+
+        {:ok, json}
+      end)
+
+      :ok
+    end
+
+    test "creates one media_item per URL in the list" do
+      source =
+        source_fixture(
+          collection_type: :videos,
+          custom_name: "List",
+          media_urls: "https://www.youtube.com/watch?v=vid1\nhttps://www.youtube.com/watch?v=vid2"
+        )
+
+      media_items = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+
+      assert Enum.count(media_items) == 2
+      assert ["vid1", "vid2"] == Enum.map(media_items, & &1.media_id)
+      assert Enum.all?(media_items, fn %MediaItem{} -> true end)
+    end
+
+    test "with prune_removed_videos on, deletes media items (and files) no longer in the list" do
+      # Deleting a media item runs the user-script `:media_deleted` hook.
+      stub(UserScriptRunnerMock, :run, fn _event_type, _data -> {:ok, "", 0} end)
+
+      source =
+        source_fixture(
+          collection_type: :videos,
+          custom_name: "List",
+          prune_removed_videos: true,
+          media_urls: "https://www.youtube.com/watch?v=vid1"
+        )
+
+      stale = media_item_with_attachments(%{source_id: source.id, media_id: "gone"})
+      assert File.exists?(stale.media_filepath)
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+
+      assert is_nil(Repo.reload(stale))
+      refute File.exists?(stale.media_filepath)
+    end
+
+    test "with prune_removed_videos off, keeps media items no longer in the list" do
+      source =
+        source_fixture(
+          collection_type: :videos,
+          custom_name: "List",
+          prune_removed_videos: false,
+          media_urls: "https://www.youtube.com/watch?v=vid1"
+        )
+
+      stale = media_item_fixture(source_id: source.id, media_id: "gone", media_filepath: "/tmp/x.mp4")
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+
+      assert Repo.reload(stale)
+    end
+  end
+
   describe "index_and_enqueue_download_for_media_items/2 when testing cookies" do
     test "sets use_cookies if the source uses cookies" do
       expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, _opts, _ot, addl_opts ->

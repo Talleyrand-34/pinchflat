@@ -108,11 +108,28 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
         end
       end)
 
+    maybe_prune_removed_videos(source, result)
+
     Sources.update_source(source, %{last_indexed_at: DateTime.utc_now()})
     DownloadingHelpers.enqueue_pending_download_tasks(source)
 
     result
   end
+
+  # For a `:videos` source with the toggle on, the current URL list is authoritative: delete any of
+  # the source's media items (and their files) that this index run did NOT produce. Keying on the
+  # just-indexed media_item ids (resolved from the current URLs) is robust to URL-form differences.
+  defp maybe_prune_removed_videos(%Source{collection_type: :videos, prune_removed_videos: true} = source, indexed) do
+    kept_ids = for %MediaItem{id: id} <- indexed, into: MapSet.new(), do: id
+
+    MediaQuery.new()
+    |> where(^MediaQuery.for_source(source))
+    |> Repo.all()
+    |> Enum.reject(&MapSet.member?(kept_ids, &1.id))
+    |> Enum.each(&Media.delete_media_item(&1, delete_files: true))
+  end
+
+  defp maybe_prune_removed_videos(_source, _indexed), do: :ok
 
   # The file follower is a GenServer that watches a file for new lines and
   # processes them. This works well, but we have to be resilliant to partially-written
@@ -127,6 +144,35 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
   # It attempts a graceful shutdown of the file follower after the indexing is done,
   # but the FileFollowerServer will also stop itself if it doesn't see any activity
   # for a sufficiently long time.
+  # A `:videos` source is a fixed list of individual URLs, not a collection to enumerate — fetch each
+  # one's attributes directly. No FileFollowerServer is needed for a finite list. Returns the same
+  # `{:ok, [%YtDlp.Media{}]}` shape as the collection path so the caller is unchanged.
+  defp setup_file_watcher_and_kickoff_indexing(%Source{collection_type: :videos} = source, _opts) do
+    should_use_cookies = Sources.use_cookies?(source, :indexing)
+
+    command_opts =
+      [output: DownloadOptionBuilder.build_output_path_for(source)] ++
+        DownloadOptionBuilder.build_quality_options_for(source)
+
+    runner_opts = [use_cookies: should_use_cookies]
+
+    attributes =
+      source
+      |> Source.parse_media_urls()
+      |> Enum.flat_map(fn url ->
+        case YtDlpMedia.get_media_attributes(url, command_opts, runner_opts) do
+          {:ok, media_attrs} ->
+            [media_attrs]
+
+          err ->
+            Logger.warning("Could not fetch video attributes for #{url}: #{inspect(err)}")
+            []
+        end
+      end)
+
+    {:ok, attributes}
+  end
+
   defp setup_file_watcher_and_kickoff_indexing(source, opts) do
     was_forced = Keyword.get(opts, :was_forced, false)
     {:ok, pid} = FileFollowerServer.start_link()
