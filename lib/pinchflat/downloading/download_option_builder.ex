@@ -197,10 +197,14 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
     Path.join(source_base_directory(media_item_with_preloads), output_path)
   end
 
-  # A source may override the base directory (`media_storage_directory`) so all of its outputs land
-  # in a dedicated folder; otherwise fall back to the global media directory.
+  # A source may set `media_storage_directory` to a subfolder (relative to the downloads base) so all
+  # of its outputs land under it; otherwise everything goes directly under the base directory.
   defp source_base_directory(media_item_with_preloads) do
-    media_item_with_preloads.source.media_storage_directory || base_directory()
+    case media_item_with_preloads.source.media_storage_directory do
+      nil -> base_directory()
+      "" -> base_directory()
+      subdir -> Path.join(base_directory(), subdir)
+    end
   end
 
   defp output_options_map(media_item_with_preloads) do

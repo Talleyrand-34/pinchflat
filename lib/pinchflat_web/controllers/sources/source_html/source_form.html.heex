@@ -176,15 +176,91 @@
       />
     </.field_section>
 
-    <.field_section title="Storage location" subtitle="Where this source's files are saved on disk">
-      <.input
-        field={f[:media_storage_directory]}
-        type="text"
-        inputclass="font-mono"
-        label="Download directory"
-        placeholder={Application.get_env(:pinchflat, :media_directory)}
-        help="Base folder for this source, under your downloads volume. Leave blank to use the default. Saving moves this source's existing files to the new folder in the background."
-      />
+    <% downloads_base = Application.get_env(:pinchflat, :media_directory) %>
+    <.field_section title="Storage location" subtitle="A subfolder under your downloads directory">
+      <div x-data={"storageDirPicker('#{f[:media_storage_directory].value || ""}')"}>
+        <span class="mb-1 block text-sm font-medium text-white">Subfolder</span>
+        <p class="mb-2 text-sm text-bodydark2">
+          Base: <span class="font-mono text-bodydark1">{downloads_base}</span>
+        </p>
+
+        <div class="flex items-stretch gap-2">
+          <div class="flex flex-1 items-center rounded-lg border-[1.5px] border-form-strokedark bg-form-input">
+            <span class="whitespace-nowrap pl-3 font-mono text-sm text-bodydark2">
+              {Path.basename(downloads_base)}/
+            </span>
+            <input
+              type="text"
+              name="source[media_storage_directory]"
+              x-model="value"
+              placeholder="e.g. Music/Podcasts — blank uses the base"
+              class="w-full bg-transparent px-2 py-3 font-mono text-white outline-none placeholder:text-bodydark2"
+            />
+          </div>
+          <button
+            type="button"
+            x-on:click="toggle()"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-strokedark px-4 text-sm font-medium text-bodydark1 hover:bg-meta-4"
+          >
+            <.icon name="hero-folder-open" class="h-4 w-4" /> Browse
+          </button>
+        </div>
+
+        <div x-show="open" x-cloak class="mt-3 rounded-lg border border-strokedark bg-boxdark p-3">
+          <div class="mb-2 flex flex-wrap items-center gap-1 text-sm">
+            <template x-for="(crumb, i) in breadcrumbs" x-bind:key="crumb.path">
+              <span class="flex items-center gap-1">
+                <button
+                  type="button"
+                  class="text-bodydark1 hover:text-primary hover:underline"
+                  x-text="crumb.label"
+                  x-on:click="load(crumb.path)"
+                >
+                </button>
+                <span x-show="i < breadcrumbs.length - 1" class="text-bodydark2">/</span>
+              </span>
+            </template>
+          </div>
+
+          <p x-show="loading" class="py-2 text-sm text-bodydark2">Loading…</p>
+          <p x-show="error" x-cloak class="py-2 text-sm text-meta-1" x-text="error"></p>
+          <p x-show="!loading && dirs.length === 0" x-cloak class="py-2 text-sm text-bodydark2">No subfolders here.</p>
+
+          <ul class="max-h-56 overflow-auto">
+            <template x-for="dir in dirs" x-bind:key="dir.path">
+              <li>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-bodydark1 hover:bg-meta-4"
+                  x-on:click="load(dir.path)"
+                >
+                  <.icon name="hero-folder" class="h-4 w-4 text-bodydark2" />
+                  <span x-text="dir.name"></span>
+                </button>
+              </li>
+            </template>
+          </ul>
+
+          <div class="mt-3 flex items-center justify-between border-t border-strokedark pt-3">
+            <span class="text-sm text-bodydark2">
+              Selected: <span class="font-mono text-bodydark1" x-text="browsePath || '(base)'"></span>
+            </span>
+            <button
+              type="button"
+              class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-opacity-90"
+              x-on:click="choose()"
+            >
+              Use this folder
+            </button>
+          </div>
+        </div>
+
+        <p :for={{msg, _} <- f[:media_storage_directory].errors} class="mt-1 text-sm text-meta-1">{msg}</p>
+        <p class="mt-2 text-sm text-bodydark2">
+          Files for this source are saved under this subfolder. Type a path or Browse — a new name is created on
+          first download. Saving moves existing files to the new folder in the background.
+        </p>
+      </div>
     </.field_section>
 
     <.field_section title="Advanced Options" subtitle="Tread carefully" x-show="advancedMode">

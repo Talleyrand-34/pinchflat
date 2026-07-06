@@ -36,6 +36,47 @@ window.isVersionSeen = (versionString) => {
   return localStorage.getItem('seenVersion') === versionString
 }
 
+// Backs the source "Storage location" folder picker. Browses sub-directories under the downloads
+// base via the /sources/directories JSON endpoint, letting the user click into a folder while a
+// bound text input still allows typing a path directly.
+window.storageDirPicker = (initialValue) => ({
+  open: false,
+  value: initialValue || '',
+  browsePath: '',
+  dirs: [],
+  breadcrumbs: [],
+  loading: false,
+  error: null,
+
+  toggle() {
+    this.open = !this.open
+    if (this.open) this.load(this.value || '')
+  },
+
+  async load(path) {
+    this.loading = true
+    this.error = null
+    try {
+      // No explicit Accept header: the browser pipeline only accepts "html", and the controller
+      // renders JSON regardless. Sending Accept: application/json would 406.
+      const res = await fetch('/sources/directories?path=' + encodeURIComponent(path || ''))
+      const data = await res.json()
+      this.browsePath = data.path
+      this.dirs = data.dirs
+      this.breadcrumbs = data.breadcrumbs
+    } catch (e) {
+      this.error = 'Could not load folders'
+    } finally {
+      this.loading = false
+    }
+  },
+
+  choose() {
+    this.value = this.browsePath
+    this.open = false
+  }
+})
+
 window.dispatchFor = (elementOrId, eventName, detail = {}) => {
   const element =
     typeof elementOrId === 'string' ? document.getElementById(elementOrId) : elementOrId

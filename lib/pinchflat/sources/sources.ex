@@ -290,6 +290,7 @@ defmodule Pinchflat.Sources do
     case Repo.insert_or_update(changeset) do
       {:ok, %Source{} = source} ->
         if run_post_commit_tasks do
+          maybe_create_storage_directory(changeset)
           maybe_handle_media_tasks(changeset, source)
           maybe_run_indexing_task(changeset, source)
           maybe_run_metadata_storage_task(changeset, source)
@@ -339,14 +340,14 @@ defmodule Pinchflat.Sources do
     :ok
   end
 
-  # When a persisted source's storage directory changes, move its existing files to the new base
-  # in the background. `media_storage_directory` is nil when the source uses the global media
-  # directory, so both sides fall back to it to compute the actual from/to paths.
+  # When a persisted source's storage subfolder changes, move its existing files to the new location
+  # in the background. `media_storage_directory` is a subpath under the downloads base (nil = the base
+  # itself), so both sides are resolved to absolute dirs for the migration.
   defp maybe_run_storage_migration_task(%{data: %{__meta__: %{state: :loaded}}} = changeset, source) do
     case Ecto.Changeset.fetch_change(changeset, :media_storage_directory) do
-      {:ok, new_dir} ->
-        from = changeset.data.media_storage_directory || global_media_directory()
-        to = new_dir || global_media_directory()
+      {:ok, new_subdir} ->
+        from = storage_dir_abs(changeset.data.media_storage_directory)
+        to = storage_dir_abs(new_subdir)
 
         if Path.expand(from) != Path.expand(to) do
           StorageMigrationWorker.kickoff_with_task(source, from, to)
@@ -358,6 +359,18 @@ defmodule Pinchflat.Sources do
   end
 
   defp maybe_run_storage_migration_task(_changeset, _source), do: :ok
+
+  # When a storage subfolder is set (or changed), create it immediately so the folder exists even
+  # before the first download or migration. Confinement is already enforced by the changeset.
+  defp maybe_create_storage_directory(changeset) do
+    case Ecto.Changeset.fetch_change(changeset, :media_storage_directory) do
+      {:ok, subdir} when subdir not in [nil, ""] -> File.mkdir_p!(storage_dir_abs(subdir))
+      _ -> :ok
+    end
+  end
+
+  defp storage_dir_abs(subdir) when subdir in [nil, ""], do: global_media_directory()
+  defp storage_dir_abs(subdir), do: Path.join(global_media_directory(), subdir)
 
   defp global_media_directory, do: Application.get_env(:pinchflat, :media_directory)
 

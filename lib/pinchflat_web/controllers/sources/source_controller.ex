@@ -7,6 +7,7 @@ defmodule PinchflatWeb.Sources.SourceController do
   alias Pinchflat.Sources
   alias Pinchflat.Sources.Source
   alias Pinchflat.Profiles.MediaProfile
+  alias Pinchflat.Media.FileBrowser
   alias Pinchflat.Media.FileSyncingWorker
   alias Pinchflat.Sources.SourceDeletionWorker
   alias Pinchflat.Downloading.DownloadingHelpers
@@ -15,6 +16,27 @@ defmodule PinchflatWeb.Sources.SourceController do
 
   def index(conn, _params) do
     render(conn, :index)
+  end
+
+  # JSON directory listing for the storage-location folder picker. Lists sub-directories (only)
+  # under the downloads base, confined to it via FileBrowser. Falls back to the base on any error.
+  def directories(conn, params) do
+    path = Map.get(params, "path", "")
+
+    listing =
+      case FileBrowser.list(path) do
+        {:ok, listing} -> listing
+        {:error, _} -> elem(FileBrowser.list(""), 1)
+      end
+
+    dirs =
+      listing.entries
+      |> Enum.filter(&(&1.type == :dir))
+      |> Enum.map(&%{name: &1.name, path: &1.rel_path})
+
+    breadcrumbs = Enum.map(listing.breadcrumbs, &%{label: &1.label, path: &1.rel_path})
+
+    json(conn, %{path: listing.rel_path, breadcrumbs: breadcrumbs, dirs: dirs})
   end
 
   def new(conn, params) do

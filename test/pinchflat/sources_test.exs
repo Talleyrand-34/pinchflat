@@ -909,12 +909,27 @@ defmodule Pinchflat.SourcesTest do
   describe "media_storage_directory" do
     alias Pinchflat.Media.StorageMigrationWorker
 
-    test "confines a valid subpath to an absolute path under the media root" do
+    test "stores a valid subpath (relative to the downloads base)" do
       source = source_fixture()
-      root = Path.expand(Application.get_env(:pinchflat, :media_directory))
 
       assert {:ok, updated} = Sources.update_source(source, %{media_storage_directory: "MyChannel"})
-      assert updated.media_storage_directory == Path.join(root, "MyChannel")
+      assert updated.media_storage_directory == "MyChannel"
+    end
+
+    test "stores a nested subpath" do
+      source = source_fixture()
+
+      assert {:ok, updated} = Sources.update_source(source, %{media_storage_directory: "Music/Podcasts"})
+      assert updated.media_storage_directory == "Music/Podcasts"
+    end
+
+    test "creates the storage subfolder on save (mkdir -p)" do
+      source = source_fixture()
+      root = Path.expand(Application.get_env(:pinchflat, :media_directory))
+      on_exit(fn -> File.rm_rf!(Path.join(root, "CreatedOnSave")) end)
+
+      assert {:ok, _} = Sources.update_source(source, %{media_storage_directory: "CreatedOnSave/Deep"})
+      assert File.dir?(Path.join(root, "CreatedOnSave/Deep"))
     end
 
     test "rejects a path that escapes the media root" do

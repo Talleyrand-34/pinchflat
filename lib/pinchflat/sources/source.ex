@@ -230,24 +230,24 @@ defmodule Pinchflat.Sources.Source do
     end
   end
 
-  # Normalizes and confines a user-supplied storage directory to the media root (blocking `../`
-  # traversal), storing the resolved absolute path. A blank value clears the override (reverts to
-  # the global media directory).
+  # The storage directory is a SUBFOLDER under the downloads base (`:media_directory`). We store the
+  # relative subpath (e.g. "Music/Podcasts"), confined so it can't escape the base via `../`. A blank
+  # value (or the base itself) clears the override, reverting to the base directory.
   defp validate_and_confine_storage_directory(changeset) do
     case get_change(changeset, :media_storage_directory) do
       nil ->
         changeset
 
       dir ->
-        case confine_to_media_root(dir) do
+        case confine_subdir(dir) do
           {:ok, nil} -> put_change(changeset, :media_storage_directory, nil)
-          {:ok, abs} -> put_change(changeset, :media_storage_directory, abs)
+          {:ok, sub} -> put_change(changeset, :media_storage_directory, sub)
           {:error, _} -> add_error(changeset, :media_storage_directory, "must be inside the downloads directory")
         end
     end
   end
 
-  defp confine_to_media_root(dir) do
+  defp confine_subdir(dir) do
     root = Path.expand(Application.get_env(:pinchflat, :media_directory))
 
     case String.trim(to_string(dir)) do
@@ -257,10 +257,10 @@ defmodule Pinchflat.Sources.Source do
       trimmed ->
         candidate = root |> Path.join(String.trim_leading(trimmed, "/")) |> Path.expand()
 
-        if candidate == root or String.starts_with?(candidate, root <> "/") do
-          {:ok, candidate}
-        else
-          {:error, :unsafe}
+        cond do
+          candidate == root -> {:ok, nil}
+          String.starts_with?(candidate, root <> "/") -> {:ok, Path.relative_to(candidate, root)}
+          true -> {:error, :unsafe}
         end
     end
   end

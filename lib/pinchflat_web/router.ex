@@ -55,6 +55,9 @@ defmodule PinchflatWeb.Router do
     get "/app_info", Settings.SettingController, :app_info
     get "/download_logs", Settings.SettingController, :download_logs
 
+    # Must be declared before `resources "/sources"` so it isn't swallowed by `/sources/:id`.
+    get "/sources/directories", Sources.SourceController, :directories
+
     resources "/sources", Sources.SourceController do
       post "/force_download_pending", Sources.SourceController, :force_download_pending
       post "/force_redownload", Sources.SourceController, :force_redownload
