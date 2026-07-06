@@ -1,63 +1,44 @@
-<div class="grid grid-cols-1 gap-4 md:grid-cols-4">
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <a href={~p"/media_profiles"} class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        Media <.pluralize count={@media_profile_count} word="Profile" />
-      </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@media_profile_count} />
-      </h4>
-    </a>
-  </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <a href={~p"/sources"} class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        <.pluralize count={@source_count} word="Source" />
-      </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@source_count} />
-      </h4>
-    </a>
-  </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <span class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        <.pluralize count={@media_item_count} word="Download" />
-      </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@media_item_count} />
-      </h4>
-    </span>
-  </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <span class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">Library Size</span>
-      <h4 class="text-title-md font-bold text-white">
-        <.readable_filesize byte_size={@media_item_size} />
-      </h4>
-    </span>
-  </div>
+<.page_header title="Home" context="Dashboard" />
+
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 md:gap-6">
+  <.link navigate={~p"/sources"}>
+    <.stat_tile icon="hero-tv" tint="primary" value={to_string(@source_count)} label="Sources" />
+  </.link>
+  <.stat_tile icon="hero-arrow-down-tray" tint="success" label="Videos on disk">
+    <.localized_number number={@media_item_count} />
+  </.stat_tile>
+  <.link navigate={~p"/downloads"}>
+    <.stat_tile icon="hero-clock" tint="warning" label="In queue">
+      <.localized_number number={@pending_count} />
+    </.stat_tile>
+  </.link>
+  <.stat_tile icon="hero-circle-stack" tint="secondary" label="Total on disk">
+    <.readable_filesize byte_size={@media_item_size} />
+  </.stat_tile>
 </div>
 
-<div class="rounded-sm border shadow-default border-strokedark bg-boxdark mt-4 p-5">
-  <span class="text-2xl font-medium mb-4">Media History</span>
-  <.tabbed_layout>
-    <:tab title="Downloaded" id="downloaded">
-      {live_render(
-        @conn,
-        Pinchflat.Pages.HistoryTableLive,
-        session: %{"media_state" => "downloaded"}
-      )}
-    </:tab>
-    <:tab title="Pending" id="pending">
-      {live_render(
-        @conn,
-        Pinchflat.Pages.HistoryTableLive,
-        session: %{"media_state" => "pending"}
-      )}
-    </:tab>
-    <:tab title="Active Tasks" id="active-tasks">
+<div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+  <.card body_class="p-0">
+    <:header>
+      <div class="flex items-center justify-between gap-4">
+        <h3 class="font-bold text-white">Recent downloads</h3>
+        <.link navigate={~p"/downloads"} class="text-sm text-bodydark2 hover:text-white">View all</.link>
+      </div>
+    </:header>
+    <div class="px-5 py-4 sm:px-6">
+      {live_render(@conn, Pinchflat.Pages.HistoryTableLive, session: %{"media_state" => "downloaded"})}
+    </div>
+  </.card>
+
+  <.card body_class="p-0">
+    <:header>
+      <div class="flex items-center justify-between gap-4">
+        <h3 class="font-bold text-white">Active jobs</h3>
+        <.link navigate={~p"/downloads"} class="text-sm text-bodydark2 hover:text-white">Downloads</.link>
+      </div>
+    </:header>
+    <div class="px-5 py-4 sm:px-6">
       {live_render(@conn, Pinchflat.Pages.JobTableLive)}
-    </:tab>
-  </.tabbed_layout>
+    </div>
+  </.card>
 </div>

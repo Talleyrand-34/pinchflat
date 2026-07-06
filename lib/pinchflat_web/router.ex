@@ -44,6 +44,9 @@ defmodule PinchflatWeb.Router do
 
     get "/", Pages.PageController, :home
     get "/downloads", Pages.PageController, :downloads
+    get "/files", Files.FileController, :index
+    get "/files/download", Files.FileController, :download
+    get "/logs", Pages.PageController, :logs
 
     resources "/media_profiles", MediaProfiles.MediaProfileController
     resources "/search", Searches.SearchController, only: [:show], singleton: true

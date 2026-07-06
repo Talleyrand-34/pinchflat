@@ -6,27 +6,35 @@
       </section>
 
       <button
-        class="z-99999 block mx-2 rounded-sm border border-stroke bg-white p-1.5 shadow-sm dark:border-strokedark dark:bg-boxdark lg:hidden"
+        class="z-99999 block mx-2 rounded-lg border border-stroke bg-white p-1.5 shadow-sm dark:border-strokedark dark:bg-boxdark lg:hidden"
         @click.stop="sidebarVisible = !sidebarVisible"
       >
         <.icon name="hero-bars-3" />
       </button>
     </div>
-    <div class="bg-meta-4 rounded-md w-4/6 lg:w-3/6 xl:w-2/6">
-      <div class="relative">
-        <span class="absolute left-2 top-1/2 -translate-y-1/2 flex">
-          <.icon name="hero-magnifying-glass" />
-        </span>
-        <form action={~p"/search"}>
-          <input
-            type="text"
-            name="q"
-            value={@params["q"]}
-            placeholder="Search all media..."
-            class="w-full bg-transparent pl-9 pr-4 border-0 focus:ring-0 focus:outline-none"
-          />
-        </form>
+    <div class="flex items-center gap-3 w-4/6 lg:w-auto">
+      <div class="bg-meta-4 rounded-lg flex-1 lg:w-72 xl:w-96">
+        <div class="relative">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 flex">
+            <.icon name="hero-magnifying-glass" class="text-bodydark2" />
+          </span>
+          <form action={~p"/search"}>
+            <input
+              type="text"
+              name="q"
+              value={@params["q"]}
+              placeholder="Search all media..."
+              class="w-full bg-transparent pl-10 pr-4 py-2.5 border-0 focus:ring-0 focus:outline-none"
+            />
+          </form>
+        </div>
       </div>
+      <.link
+        navigate={~p"/downloads"}
+        class="hidden sm:inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white hover:bg-opacity-90 whitespace-nowrap"
+      >
+        <.icon name="hero-arrow-down-tray" class="h-4 w-4" /> Downloads
+      </.link>
     </div>
   </div>
 </header>

@@ -23,15 +23,20 @@ defmodule PinchflatWeb.Pages.PageController do
     render(conn, :downloads)
   end
 
+  def logs(conn, _params) do
+    render(conn, :logs)
+  end
+
   defp render_home_page(conn) do
-    downloaded_media_items = where(MediaQuery.new(), ^MediaQuery.downloaded())
+    stats = Pinchflat.Downloading.DownloadDashboard.global_stats()
 
     conn
     |> render(:home,
       media_profile_count: Repo.aggregate(MediaProfile, :count, :id),
       source_count: Repo.aggregate(Source, :count, :id),
-      media_item_size: Repo.aggregate(downloaded_media_items, :sum, :media_size_bytes),
-      media_item_count: Repo.aggregate(downloaded_media_items, :count, :id)
+      media_item_size: stats.size_bytes,
+      media_item_count: stats.downloaded_count,
+      pending_count: stats.pending_count
     )
   end
 

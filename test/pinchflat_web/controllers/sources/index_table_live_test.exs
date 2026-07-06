@@ -52,7 +52,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       {:ok, view, _html} = live_isolated(conn, IndexTableLive, session: create_session())
 
       # Click the row to change the sort direction
-      click_element(view, "th", "Name")
+      click_element(view, "th", "Source")
 
       assert render_element(view, "tbody tr:first-child") =~ source1.custom_name
       assert render_element(view, "tbody tr:last-child") =~ source2.custom_name

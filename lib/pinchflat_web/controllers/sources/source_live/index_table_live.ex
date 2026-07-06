@@ -69,6 +69,21 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     assign(socket, %{sources: sources})
   end
 
+  @avatar_palette ~w(#3C50E0 #10B981 #259AE6 #F5A524 #8B5CF6 #EC5A9E)
+
+  @doc false
+  def avatar_initials(name) do
+    name
+    |> to_string()
+    |> String.split(~r/\s+/, trim: true)
+    |> Enum.take(2)
+    |> Enum.map_join("", &String.first/1)
+    |> String.upcase()
+  end
+
+  @doc false
+  def avatar_color(id), do: Enum.at(@avatar_palette, rem(id, length(@avatar_palette)))
+
   defp sources_query do
     downloaded_subquery =
       from(
